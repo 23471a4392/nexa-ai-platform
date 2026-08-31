@@ -1,4 +1,5 @@
-﻿from flask import Flask, jsonify, request
+import os
+from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 from datetime import datetime
 import uuid
@@ -10,10 +11,15 @@ except ImportError:
     from backend.config import config
     from backend.diagnostics import get_system_diagnostics
 
-app = Flask(__name__)
+FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
+app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
 
 STORE = {"chats": [], "documents": [], "agents": [], "api_keys": []}
+
+@app.route('/')
+def index():
+    return send_from_directory(FRONTEND_DIR, 'index.html')
 
 @app.get('/api/health')
 def health():
