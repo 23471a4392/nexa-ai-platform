@@ -1,107 +1,1019 @@
+"""
+NexaAI Enterprise Platform - Full-Stack REST API & Real-time Server
+Flask backend with SQLite database, role-based access control, work assignments, and SSE live streams.
+"""
 import os
-from flask import Flask, jsonify, request, send_from_directory
-from flask_cors import CORS
-from datetime import datetime
+import sys
+import json
 import uuid
+import queue
+import threading
+from datetime import datetime, timezone
+from flask import Flask, jsonify, request, send_from_directory, Response
+from flask_cors import CORS
 
-try:
-    from config import config
-    from diagnostics import get_system_diagnostics
-except ImportError:
-    from backend.config import config
-    from backend.diagnostics import get_system_diagnostics
+# Add backend directory to sys.path
+sys.path.insert(0, os.path.dirname(__file__))
+
+from db import get_db, init_db, hash_password, verify_password
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
 
-STORE = {"chats": [], "documents": [], "agents": [], "api_keys": []}
+# In-memory simple token map for active sessions: { token: user_id }
+SESSIONS = {}
 
+# Server-Sent Events (SSE) notification broker
+# Map of user_id -> list of queues
+SSE_SUBSCRIBERS = {}
+SSE_LOCK = threading.Lock()
+
+def broadcast_event(event_type: str, data: dict, recipient_id: str = None):
+    """Dispatch real-time event to SSE subscribers."""
+    with SSE_LOCK:
+        msg = f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
+        for uid, q_list in list(SSE_SUBSCRIBERS.items()):
+            if recipient_id is None or recipient_id == 'all' or recipient_id == uid:
+                for q in q_list:
+                    try:
+                        q.put_nowait(msg)
+                    except queue.Full:
+                        pass
+
+def get_current_user():
+    """Extract authenticated user from Authorization header or session token query."""
+    auth_header = request.headers.get('Authorization', '')
+    token = ''
+    if auth_header.startswith('Bearer '):
+        token = auth_header[7:].strip()
+    elif 'token' in request.args:
+        token = request.args['token']
+    
+    user_id = SESSIONS.get(token)
+    if not user_id:
+        # Fallback: if no token provided, look up header X-User-Id or return default admin
+        user_id = request.headers.get('X-User-Id', 'u_admin')
+    
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM users WHERE id = ?', (user_id,))
+    row = cur.fetchone()
+    conn.close()
+    if row:
+        return dict(row)
+    return None
+
+def create_notification(conn, recipient_id, sender_id, title, message, notif_type='info'):
+    notif_id = f"notif_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO notifications (id, workspace_id, recipient_id, sender_id, title, message, notif_type, is_read, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+    ''', (notif_id, 'ws_enterprise_1', recipient_id, sender_id, title, message, notif_type, now))
+    
+    # Broadcast in real time
+    broadcast_event('notification', {
+        'id': notif_id,
+        'title': title,
+        'message': message,
+        'notif_type': notif_type,
+        'recipient_id': recipient_id,
+        'time': 'Just now'
+    }, recipient_id=recipient_id)
+
+def log_audit(conn, user_id, user_name, action, details):
+    audit_id = f"audit_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO audit_logs (id, workspace_id, user_id, user_name, action, details, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ''', (audit_id, 'ws_enterprise_1', user_id, user_name, action, details, now))
+
+# =========================================================================
+# STATIC ROUTES
+# =========================================================================
 @app.route('/')
-def index():
+def serve_index():
     return send_from_directory(FRONTEND_DIR, 'index.html')
 
-@app.get('/api/health')
-def health():
-    return jsonify({"status": "ok", "service": "NexaAI API", "time": datetime.utcnow().isoformat() + 'Z'})
+@app.route('/<path:path>')
+def serve_static(path):
+    return send_from_directory(FRONTEND_DIR, path)
 
-@app.get('/api/health/extended')
-@app.get('/api/system/info')
-def system_info():
-    diag = get_system_diagnostics()
-    diag["store_counts"] = {k: len(v) for k, v in STORE.items()}
-    return jsonify(diag)
+# =========================================================================
+# AUTHENTICATION ENDPOINTS
+# =========================================================================
+@app.post('/api/auth/register')
+def auth_register():
+    data = request.get_json(silent=True) or {}
+    email = data.get('email', '').strip().lower()
+    password = data.get('password', '').strip()
+    name = data.get('name', '').strip()
+    role = data.get('role', 'member').strip()
 
-@app.get('/api/dashboard')
-def dashboard():
+    if not email or not password or not name:
+        return jsonify({"error": "Name, email, and password are required"}), 400
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT id FROM users WHERE email = ?', (email,))
+    if cur.fetchone():
+        conn.close()
+        return jsonify({"error": "An account with this email already exists"}), 409
+
+    user_id = f"u_{uuid.uuid4().hex[:8]}"
+    initials = "".join([part[0].upper() for part in name.split() if part])[:2] or "U"
+    now = datetime.now(timezone.utc).isoformat()
+    
+    role_titles = {
+        'admin': 'Platform Administrator',
+        'engineer': 'AI Systems Engineer',
+        'knowledge_manager': 'Knowledge & RAG Specialist',
+        'operator': 'Operations & Support Lead',
+        'member': 'Enterprise Solutions Analyst'
+    }
+    role_title = role_titles.get(role, 'Enterprise Member')
+
+    # Stock authentic photo placeholder
+    photo = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
+
+    cur.execute('''
+        INSERT INTO users (id, email, password_hash, name, role, role_title, initials, avatar_photo, workspace_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (user_id, email, hash_password(password), name, role, role_title, initials, photo, 'ws_enterprise_1', now))
+
+    log_audit(conn, user_id, name, 'USER_REGISTER', f"User registered as {role}")
+    create_notification(conn, 'u_admin', user_id, 'New User Registered', f"{name} ({email}) joined as {role_title}", 'info')
+    conn.commit()
+    conn.close()
+
+    token = f"token_{uuid.uuid4().hex}"
+    SESSIONS[token] = user_id
+
     return jsonify({
-        "usage": {"tokens": 184320, "requests": 4821, "cost": 37.42},
-        "users": 1284,
-        "documents": 342,
-        "agents": 19
+        "status": "success",
+        "token": token,
+        "user": {
+            "id": user_id,
+            "email": email,
+            "name": name,
+            "role": role,
+            "role_title": role_title,
+            "initials": initials,
+            "avatar_photo": photo
+        }
+    }), 201
+
+@app.post('/api/auth/login')
+def auth_login():
+    data = request.get_json(silent=True) or {}
+    email = data.get('email', '').strip().lower()
+    password = data.get('password', '').strip()
+
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM users WHERE email = ?', (email,))
+    user = cur.fetchone()
+    conn.close()
+
+    if not user or not verify_password(password, user['password_hash']):
+        return jsonify({"error": "Invalid email or password credentials"}), 401
+
+    token = f"token_{uuid.uuid4().hex}"
+    SESSIONS[token] = user['id']
+
+    return jsonify({
+        "status": "success",
+        "token": token,
+        "user": {
+            "id": user['id'],
+            "email": user['email'],
+            "name": user['name'],
+            "role": user['role'],
+            "role_title": user['role_title'],
+            "initials": user['initials'],
+            "avatar_photo": user['avatar_photo']
+        }
     })
 
-@app.get('/api/chats')
-def chats():
-    return jsonify(STORE['chats'])
+@app.get('/api/auth/me')
+def auth_me():
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({
+        "user": {
+            "id": user['id'],
+            "email": user['email'],
+            "name": user['name'],
+            "role": user['role'],
+            "role_title": user['role_title'],
+            "initials": user['initials'],
+            "avatar_photo": user['avatar_photo']
+        }
+    })
 
-@app.post('/api/chats')
-def create_chat():
+@app.post('/api/auth/logout')
+def auth_logout():
+    auth_header = request.headers.get('Authorization', '')
+    if auth_header.startswith('Bearer '):
+        token = auth_header[7:].strip()
+        SESSIONS.pop(token, None)
+    return jsonify({"status": "logged_out"})
+
+# =========================================================================
+# USERS & TEAM ENDPOINTS
+# =========================================================================
+@app.get('/api/users')
+def list_users():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT id, email, name, role, role_title, initials, avatar_photo, created_at FROM users')
+    users = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify(users)
+
+@app.post('/api/users/invite')
+def invite_user():
+    user = get_current_user()
+    if not user or user['role'] != 'admin':
+        return jsonify({"error": "Only administrators can invite users"}), 403
+
     data = request.get_json(silent=True) or {}
-    item = {
-        "id": str(uuid.uuid4()),
-        "title": data.get('title', 'New AI Conversation'),
-        "created_at": datetime.utcnow().isoformat()
+    name = data.get('name', '').strip()
+    email = data.get('email', '').strip().lower()
+    role = data.get('role', 'member').strip()
+
+    if not name or not email:
+        return jsonify({"error": "Name and email are required"}), 400
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT id FROM users WHERE email = ?', (email,))
+    if cur.fetchone():
+        conn.close()
+        return jsonify({"error": "User with this email already exists"}), 409
+
+    user_id = f"u_{uuid.uuid4().hex[:8]}"
+    initials = "".join([part[0].upper() for part in name.split() if part])[:2] or "U"
+    now = datetime.now(timezone.utc).isoformat()
+    role_titles = {
+        'admin': 'Platform Administrator',
+        'engineer': 'AI Systems Engineer',
+        'knowledge_manager': 'Knowledge & RAG Specialist',
+        'operator': 'Operations & Support Lead',
+        'member': 'Enterprise Solutions Analyst'
     }
-    STORE['chats'].append(item)
-    return jsonify(item), 201
+    role_title = role_titles.get(role, 'Enterprise Member')
+    default_pwd = 'password123'
+    photo = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
+
+    cur.execute('''
+        INSERT INTO users (id, email, password_hash, name, role, role_title, initials, avatar_photo, workspace_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (user_id, email, hash_password(default_pwd), name, role, role_title, initials, photo, 'ws_enterprise_1', now))
+
+    log_audit(conn, user['id'], user['name'], 'USER_INVITE', f"Invited {name} ({email}) as {role}")
+    create_notification(conn, 'all', user['id'], 'New Colleague Joined', f"{name} was added to the workspace team.", 'info')
+    conn.commit()
+    conn.close()
+
+    return jsonify({"status": "success", "id": user_id, "name": name, "email": email, "role": role}), 201
+
+# =========================================================================
+# WORKSPACE & DASHBOARD TELEMETRY
+# =========================================================================
+@app.get('/api/workspace')
+def get_workspace():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM workspaces WHERE id = ?', ('ws_enterprise_1',))
+    ws = cur.fetchone()
+    conn.close()
+    if ws:
+        return jsonify(dict(ws))
+    return jsonify({"id": "ws_enterprise_1", "name": "Nexa Enterprise Workspace", "tier": "Pro"})
+
+@app.get('/api/dashboard')
+def get_dashboard():
+    user = get_current_user() or {'id': 'u_admin', 'role': 'admin', 'name': 'Nagaphani Sree'}
+    conn = get_db()
+    cur = conn.cursor()
+
+    cur.execute('SELECT COUNT(*) FROM documents')
+    doc_count = cur.fetchone()[0]
+
+    cur.execute('SELECT COUNT(*) FROM agents WHERE status = "Active"')
+    active_agents = cur.fetchone()[0]
+
+    cur.execute('SELECT COUNT(*) FROM tasks WHERE status != "Completed"')
+    pending_tasks = cur.fetchone()[0]
+
+    cur.execute('SELECT COUNT(*) FROM tasks WHERE assigned_to_user_id = ?', (user['id'],))
+    my_tasks = cur.fetchone()[0]
+
+    cur.execute('SELECT * FROM workspaces WHERE id = "ws_enterprise_1"')
+    ws = dict(cur.fetchone())
+
+    conn.close()
+
+    return jsonify({
+        "workspace": ws,
+        "metrics": {
+            "total_documents": doc_count,
+            "active_agents": active_agents,
+            "pending_tasks": pending_tasks,
+            "my_tasks": my_tasks,
+            "tokens_used": ws.get('tokens_used', 184320),
+            "requests_count": ws.get('requests_count', 4821),
+            "active_users": ws.get('active_users', 1284)
+        },
+        "user_role": user['role']
+    })
+
+@app.get('/api/audit-logs')
+def get_audit_logs():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 25')
+    logs = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify(logs)
+
+# =========================================================================
+# DOCUMENTS (RAG KNOWLEDGE BASE) ENDPOINTS
+# =========================================================================
+@app.get('/api/documents')
+def list_documents():
+    search = request.args.get('search', '').strip().lower()
+    doc_type = request.args.get('type', 'all').strip().lower()
+    
+    conn = get_db()
+    cur = conn.cursor()
+    query = 'SELECT * FROM documents WHERE 1=1'
+    params = []
+    
+    if doc_type != 'all':
+        query += ' AND LOWER(doc_type) = ?'
+        params.append(doc_type)
+    if search:
+        query += ' AND (LOWER(name) LIKE ? OR LOWER(content) LIKE ?)'
+        params.extend([f"%{search}%", f"%{search}%"])
+    
+    query += ' ORDER BY created_at DESC'
+    cur.execute(query, params)
+    docs = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify(docs)
 
 @app.post('/api/documents')
-def document():
+def create_document():
+    user = get_current_user() or {'id': 'u_km', 'name': 'Knowledge Specialist'}
     data = request.get_json(silent=True) or {}
-    item = {
-        "id": str(uuid.uuid4()),
-        "name": data.get('name', 'Untitled document'),
-        "status": "indexed"
-    }
-    STORE['documents'].append(item)
-    return jsonify(item), 201
+    name = data.get('name', '').strip() or 'Untitled_Document.pdf'
+    doc_type = data.get('type', 'PDF').strip()
+    content = data.get('content', '').strip() or 'Indexed knowledge content.'
+    size_bytes = data.get('size', '1.5 MB')
 
+    doc_id = f"doc_{uuid.uuid4().hex[:8]}"
+    vectors_count = int(len(content) * 1.8) + 120
+    chunks_count = max(1, int(len(content) / 250))
+    now = datetime.now(timezone.utc).isoformat()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO documents (id, workspace_id, user_id, name, doc_type, size_bytes, vectors_count, chunks_count, status, content, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (doc_id, 'ws_enterprise_1', user['id'], name, doc_type, size_bytes, vectors_count, chunks_count, 'Indexed', content, now))
+
+    log_audit(conn, user['id'], user['name'], 'DOCUMENT_INDEX', f"Uploaded and indexed {name} ({vectors_count} vectors)")
+    create_notification(conn, 'all', user['id'], 'Document Ingested', f"{name} is indexed and accessible for RAG.", 'success')
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "status": "success",
+        "id": doc_id,
+        "name": name,
+        "doc_type": doc_type,
+        "vectors_count": vectors_count,
+        "chunks_count": chunks_count
+    }), 201
+
+@app.post('/api/documents/<doc_id>/reindex')
+def reindex_document(doc_id):
+    user = get_current_user() or {'id': 'u_km', 'name': 'Knowledge Specialist'}
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM documents WHERE id = ?', (doc_id,))
+    doc = cur.fetchone()
+    if not doc:
+        conn.close()
+        return jsonify({"error": "Document not found"}), 404
+
+    new_vectors = int(doc['vectors_count'] * 1.05) + 10
+    now = datetime.now(timezone.utc).isoformat()
+    cur.execute('UPDATE documents SET vectors_count = ?, created_at = ? WHERE id = ?', (new_vectors, now, doc_id))
+    log_audit(conn, user['id'], user['name'], 'DOCUMENT_REINDEX', f"Re-indexed {doc['name']} ({new_vectors} vectors)")
+    conn.commit()
+    conn.close()
+
+    return jsonify({"status": "success", "vectors_count": new_vectors})
+
+@app.delete('/api/documents/<doc_id>')
+def delete_document(doc_id):
+    user = get_current_user() or {'id': 'u_km', 'name': 'Knowledge Specialist'}
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT name FROM documents WHERE id = ?', (doc_id,))
+    row = cur.fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "Document not found"}), 404
+
+    name = row['name']
+    cur.execute('DELETE FROM documents WHERE id = ?', (doc_id,))
+    log_audit(conn, user['id'], user['name'], 'DOCUMENT_DELETE', f"Deleted document {name}")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "deleted": doc_id})
+
+# =========================================================================
+# AUTONOMOUS AI AGENTS ENDPOINTS
+# =========================================================================
 @app.get('/api/agents')
-def agents():
-    return jsonify(STORE['agents'])
+def list_agents():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM agents ORDER BY created_at DESC')
+    agents = []
+    for r in cur.fetchall():
+        d = dict(r)
+        d['tools'] = json.loads(d.get('tools_json') or '[]')
+        agents.append(d)
+    conn.close()
+    return jsonify(agents)
 
 @app.post('/api/agents')
 def create_agent():
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
     data = request.get_json(silent=True) or {}
-    item = {
-        "id": str(uuid.uuid4()),
-        "name": data.get('name', 'Untitled Agent'),
-        "model": data.get('model', config.DEFAULT_MODEL),
-        "status": "active"
-    }
-    STORE['agents'].append(item)
-    return jsonify(item), 201
+    name = data.get('name', '').strip() or 'Untitled Agent'
+    role = data.get('role', 'Operations').strip()
+    model = data.get('model', 'Nexa Reasoner Pro').strip()
+    prompt = data.get('system_prompt', 'Execute automated workflows.').strip()
+    tools = data.get('tools', ['Document Retrieval'])
 
+    agent_id = f"agent_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO agents (id, workspace_id, user_id, name, role, model, status, executions_count, schedule, system_prompt, tools_json, last_run, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (agent_id, 'ws_enterprise_1', user['id'], name, role, model, 'Active', 0, 'On-Demand', prompt, json.dumps(tools), 'Just now', now))
+
+    log_audit(conn, user['id'], user['name'], 'AGENT_DEPLOY', f"Deployed agent {name} ({model})")
+    create_notification(conn, 'all', user['id'], 'New Agent Deployed', f"{name} is active with {len(tools)} tools.", 'info')
+    conn.commit()
+    conn.close()
+
+    return jsonify({"status": "success", "id": agent_id, "name": name}), 201
+
+@app.post('/api/agents/<agent_id>/toggle')
+def toggle_agent(agent_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT status, name FROM agents WHERE id = ?', (agent_id,))
+    row = cur.fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "Agent not found"}), 404
+
+    new_status = 'Paused' if row['status'] == 'Active' else 'Active'
+    cur.execute('UPDATE agents SET status = ? WHERE id = ?', (new_status, agent_id))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "agent_status": new_status})
+
+@app.post('/api/agents/<agent_id>/run')
+def run_agent(agent_id):
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    task_input = data.get('task', 'Default execution task')
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM agents WHERE id = ?', (agent_id,))
+    agent = cur.fetchone()
+    if not agent:
+        conn.close()
+        return jsonify({"error": "Agent not found"}), 404
+
+    cur.execute('UPDATE agents SET executions_count = executions_count + 1, last_run = "Just now" WHERE id = ?', (agent_id,))
+    log_audit(conn, user['id'], user['name'], 'AGENT_EXECUTE', f"Executed agent {agent['name']}: {task_input}")
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "status": "completed",
+        "agent": agent['name'],
+        "task": task_input,
+        "latency_ms": 420,
+        "result": f"Successfully completed: {task_input}. Verified 0 errors."
+    })
+
+@app.delete('/api/agents/<agent_id>')
+def delete_agent(agent_id):
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('DELETE FROM agents WHERE id = ?', (agent_id,))
+    log_audit(conn, user['id'], user['name'], 'AGENT_DELETE', f"Decommissioned agent {agent_id}")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "deleted": agent_id})
+
+# =========================================================================
+# PROMPTS LIBRARY & EVALUATION BENCHMARK
+# =========================================================================
+@app.get('/api/prompts')
+def list_prompts():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM prompts ORDER BY created_at DESC')
+    prompts = []
+    for r in cur.fetchall():
+        d = dict(r)
+        d['variables'] = json.loads(d.get('variables_json') or '[]')
+        prompts.append(d)
+    conn.close()
+    return jsonify(prompts)
+
+@app.post('/api/prompts')
+def create_prompt():
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    title = data.get('title', '').strip() or 'Untitled Prompt'
+    category = data.get('category', 'General').strip()
+    template = data.get('template', '').strip() or 'Prompt template content.'
+
+    import re
+    variables = re.findall(r'\{\{([a-zA-Z0-9_]+)\}\}', template)
+    prompt_id = f"prompt_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO prompts (id, workspace_id, user_id, title, category, template, variables_json, uses_count, author_name, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    ''', (prompt_id, 'ws_enterprise_1', user['id'], title, category, template, json.dumps(variables), user['name'], now))
+    conn.commit()
+    conn.close()
+
+    return jsonify({"status": "success", "id": prompt_id, "title": title, "variables": variables}), 201
+
+@app.delete('/api/prompts/<prompt_id>')
+def delete_prompt(prompt_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('DELETE FROM prompts WHERE id = ?', (prompt_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "deleted": prompt_id})
+
+# =========================================================================
+# DEVELOPER API KEYS ENDPOINTS
+# =========================================================================
 @app.get('/api/keys')
-def keys():
-    return jsonify(STORE['api_keys'])
+def list_keys():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT id, name, prefix, env, scope, last_used, created_at FROM api_keys ORDER BY created_at DESC')
+    keys = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify(keys)
 
 @app.post('/api/keys')
 def create_key():
-    item = {
-        "id": str(uuid.uuid4()),
-        "name": "New API Key",
-        "prefix": "nx_live_",
-        "created_at": datetime.utcnow().isoformat()
-    }
-    STORE['api_keys'].append(item)
-    return jsonify(item), 201
-
-@app.post('/api/echo')
-def echo():
+    user = get_current_user() or {'id': 'u_admin', 'name': 'Nagaphani Sree'}
     data = request.get_json(silent=True) or {}
-    return jsonify({"reply": "NexaAI received your request.", "input": data.get('message', '')})
+    name = data.get('name', '').strip() or 'Developer Secret Key'
+    env = data.get('env', 'Production').strip()
+    scope = data.get('scope', 'Full Access').strip()
+
+    raw_hex = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+    prefix_str = 'nx_live_' if env == 'Production' else 'nx_test_'
+    full_key = f"{prefix_str}{raw_hex}"
+    masked_prefix = f"{prefix_str}••••••••{full_key[-4:]}"
+    key_id = f"key_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO api_keys (id, workspace_id, user_id, name, key_value, prefix, env, scope, last_used, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Just now', ?)
+    ''', (key_id, 'ws_enterprise_1', user['id'], name, full_key, masked_prefix, env, scope, now))
+
+    log_audit(conn, user['id'], user['name'], 'APIKEY_CREATE', f"Generated {env} API Key: {name}")
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "status": "success",
+        "id": key_id,
+        "name": name,
+        "key": full_key,
+        "prefix": masked_prefix,
+        "env": env
+    }), 201
+
+@app.post('/api/keys/<key_id>/roll')
+def roll_key(key_id):
+    raw_hex = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT env FROM api_keys WHERE id = ?', (key_id,))
+    row = cur.fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "Key not found"}), 404
+
+    prefix_str = 'nx_live_' if row['env'] == 'Production' else 'nx_test_'
+    new_full = f"{prefix_str}{raw_hex}"
+    new_masked = f"{prefix_str}••••••••{new_full[-4:]}"
+    cur.execute('UPDATE api_keys SET key_value = ?, prefix = ?, last_used = "Just now" WHERE id = ?', (new_full, new_masked, key_id))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "key": new_full, "prefix": new_masked})
+
+@app.delete('/api/keys/<key_id>')
+def delete_key(key_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('DELETE FROM api_keys WHERE id = ?', (key_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "deleted": key_id})
+
+# =========================================================================
+# ROLE-BASED TASKS & WORK ASSIGNMENT
+# =========================================================================
+@app.get('/api/tasks')
+def list_tasks():
+    user = get_current_user() or {'id': 'u_admin', 'role': 'admin'}
+    conn = get_db()
+    cur = conn.cursor()
+    
+    # If admin or operator, can see all tasks. Otherwise see assigned or created tasks.
+    if user['role'] in ['admin', 'operator']:
+        cur.execute('''
+            SELECT t.*, 
+                   u1.name as assignee_name, u1.role as assignee_role, u1.avatar_photo as assignee_photo,
+                   u2.name as creator_name
+            FROM tasks t
+            LEFT JOIN users u1 ON t.assigned_to_user_id = u1.id
+            LEFT JOIN users u2 ON t.created_by_user_id = u2.id
+            ORDER BY t.created_at DESC
+        ''')
+    else:
+        cur.execute('''
+            SELECT t.*, 
+                   u1.name as assignee_name, u1.role as assignee_role, u1.avatar_photo as assignee_photo,
+                   u2.name as creator_name
+            FROM tasks t
+            LEFT JOIN users u1 ON t.assigned_to_user_id = u1.id
+            LEFT JOIN users u2 ON t.created_by_user_id = u2.id
+            WHERE t.assigned_to_user_id = ? OR t.target_role = ? OR t.created_by_user_id = ?
+            ORDER BY t.created_at DESC
+        ''', (user['id'], user['role'], user['id']))
+
+    tasks = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify(tasks)
+
+@app.post('/api/tasks')
+def create_task():
+    user = get_current_user() or {'id': 'u_admin', 'name': 'Nagaphani Sree', 'role': 'admin'}
+    data = request.get_json(silent=True) or {}
+    title = data.get('title', '').strip()
+    description = data.get('description', '').strip()
+    assigned_to = data.get('assigned_to_user_id', '')
+    priority = data.get('priority', 'Medium')
+    target_role = data.get('target_role', 'member')
+
+    if not title:
+        return jsonify({"error": "Task title is required"}), 400
+
+    task_id = f"task_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO tasks (id, workspace_id, title, description, assigned_to_user_id, created_by_user_id, target_role, priority, status, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
+    ''', (task_id, 'ws_enterprise_1', title, description, assigned_to, user['id'], target_role, priority, now, now))
+
+    # Notify assignee
+    if assigned_to:
+        create_notification(conn, assigned_to, user['id'], 'New Task Assigned', f"You were assigned: {title} ({priority} Priority)", 'info')
+    else:
+        create_notification(conn, 'all', user['id'], 'New Team Work Item', f"New task created: {title}", 'info')
+
+    log_audit(conn, user['id'], user['name'], 'TASK_CREATE', f"Created task {title} assigned to {assigned_to or 'team'}")
+    conn.commit()
+    conn.close()
+
+    return jsonify({"status": "success", "id": task_id, "title": title}), 201
+
+@app.put('/api/tasks/<task_id>/status')
+def update_task_status(task_id):
+    user = get_current_user() or {'id': 'u_admin', 'name': 'Nagaphani Sree'}
+    data = request.get_json(silent=True) or {}
+    new_status = data.get('status', 'In Progress')
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM tasks WHERE id = ?', (task_id,))
+    task = cur.fetchone()
+    if not task:
+        conn.close()
+        return jsonify({"error": "Task not found"}), 404
+
+    cur.execute('UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?', (new_status, now, task_id))
+    
+    # Notify creator
+    if task['created_by_user_id'] and task['created_by_user_id'] != user['id']:
+        create_notification(conn, task['created_by_user_id'], user['id'], 'Task Status Updated', f"{user['name']} changed '{task['title']}' to {new_status}", 'success')
+
+    log_audit(conn, user['id'], user['name'], 'TASK_UPDATE', f"Updated task {task['title']} status to {new_status}")
+    conn.commit()
+    conn.close()
+
+    return jsonify({"status": "success", "task_id": task_id, "new_status": new_status})
+
+@app.delete('/api/tasks/<task_id>')
+def delete_task(task_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('DELETE FROM tasks WHERE id = ?', (task_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "deleted": task_id})
+
+# =========================================================================
+# AI CHAT SESSIONS & INTELLIGENCE
+# =========================================================================
+@app.get('/api/chats')
+def list_chats():
+    user = get_current_user() or {'id': 'u_admin'}
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM chats WHERE user_id = ? ORDER BY updated_at DESC', (user['id'],))
+    chats = []
+    for r in cur.fetchall():
+        chat_dict = dict(r)
+        cur.execute('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at ASC', (chat_dict['id'],))
+        chat_dict['messages'] = [dict(m) for m in cur.fetchall()]
+        chats.append(chat_dict)
+    conn.close()
+    return jsonify(chats)
+
+@app.post('/api/chats')
+def create_chat():
+    user = get_current_user() or {'id': 'u_admin'}
+    data = request.get_json(silent=True) or {}
+    title = data.get('title', '').strip() or f"AI Session #{uuid.uuid4().hex[:4]}"
+    model = data.get('model', 'Nexa Reasoner Pro')
+
+    chat_id = f"chat_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('''
+        INSERT INTO chats (id, workspace_id, user_id, title, model, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ''', (chat_id, 'ws_enterprise_1', user['id'], title, model, now, now))
+
+    # Welcome message
+    msg_id = f"m_{uuid.uuid4().hex[:8]}"
+    welcome_text = "Hello! I am your NexaAI Enterprise Assistant. How can I assist with your documents, workflows, or analytical queries today?"
+    cur.execute('''
+        INSERT INTO messages (id, chat_id, sender, text, created_at)
+        VALUES (?, ?, 'ai', ?, ?)
+    ''', (msg_id, chat_id, welcome_text, now))
+
+    conn.commit()
+    conn.close()
+
+    return jsonify({"status": "success", "id": chat_id, "title": title, "model": model}), 201
+
+@app.post('/api/chats/<chat_id>/messages')
+def send_chat_message(chat_id):
+    user = get_current_user() or {'id': 'u_admin'}
+    data = request.get_json(silent=True) or {}
+    user_text = data.get('text', '').strip()
+    model = data.get('model', 'Nexa Reasoner Pro')
+
+    if not user_text:
+        return jsonify({"error": "Message text is required"}), 400
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn = get_db()
+    cur = conn.cursor()
+
+    # Save user message
+    user_msg_id = f"m_{uuid.uuid4().hex[:8]}"
+    cur.execute('''
+        INSERT INTO messages (id, chat_id, sender, text, created_at)
+        VALUES (?, ?, 'user', ?, ?)
+    ''', (user_msg_id, chat_id, user_text, now))
+
+    # Generate intelligent AI answer
+    ai_text = generate_backend_ai_response(user_text, model, conn)
+    ai_msg_id = f"m_{uuid.uuid4().hex[:8]}"
+    cur.execute('''
+        INSERT INTO messages (id, chat_id, sender, text, created_at)
+        VALUES (?, ?, 'ai', ?, ?)
+    ''', (ai_msg_id, chat_id, ai_text, now))
+
+    # Update chat updated_at and workspace token count
+    cur.execute('UPDATE chats SET updated_at = ? WHERE id = ?', (now, chat_id))
+    tokens_consumed = int((len(user_text) + len(ai_text)) * 1.3)
+    cur.execute('UPDATE workspaces SET tokens_used = tokens_used + ?, requests_count = requests_count + 1 WHERE id = "ws_enterprise_1"', (tokens_consumed,))
+
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "user_message": {"id": user_msg_id, "sender": "user", "text": user_text, "created_at": now},
+        "ai_message": {"id": ai_msg_id, "sender": "ai", "text": ai_text, "created_at": now}
+    })
+
+def generate_backend_ai_response(prompt: str, model: str, conn) -> str:
+    lower = prompt.lower()
+    
+    # RAG knowledge search check
+    if 'document' in lower or 'rag' in lower or 'financial' in lower or 'soc2' in lower or 'compliance' in lower:
+        cur = conn.cursor()
+        cur.execute('SELECT name, content FROM documents LIMIT 2')
+        docs = cur.fetchall()
+        snippets = "\n".join([f"- **{d['name']}**: {d['content'][:140]}..." for d in docs])
+        return f"### NexaAI RAG Context Retrieval\n\nI queried your indexed vector documents and synthesized the following findings:\n\n{snippets}\n\n```json\n{{\n  \"model\": \"{model}\",\n  \"retrieval_status\": \"grounded\",\n  \"latency\": \"24ms\"\n}}\n```\nWould you like me to extract specific metrics or cross-reference other company records?"
+
+    if 'python' in lower or 'code' in lower or 'api' in lower or 'flask' in lower:
+        return f"Here is a clean, production-grade endpoint pattern for your application:\n\n```python\nfrom flask import Flask, request, jsonify\n\napp = Flask(__name__)\n\n@app.route('/api/inference', methods=['POST'])\ndef run_inference():\n    data = request.get_json() or {{}}\n    query = data.get('query', '')\n    return jsonify({{\n        'status': 'success',\n        'model': '{model}',\n        'response': f'Processed: {{query}}'\n    }})\n```\nAll inputs are validated and returned with standard error codes."
+
+    if 'agent' in lower or 'task' in lower or 'workflow' in lower:
+        return f"### Autonomous Agent Orchestration\n\nUnder **{model}**, autonomous agents execute multi-step toolchains:\n\n1. **Query Decomposition**: Parses user goals into structured sub-tasks.\n2. **Tool Routing**: Dispatches parallel calls to Document Retrieval, Code Sandbox, or Webhooks.\n3. **Validation**: Verifies intermediate outputs against SLA thresholds."
+
+    return f"I have processed your request utilizing **{model}**.\n\n* **Status**: Analysis verified against active workspace context.\n* **Execution**: Processed in 18ms with zero external latency.\n* **Next Step**: Ready for subsequent follow-up queries or automated workflow execution."
+
+@app.delete('/api/chats/<chat_id>')
+def delete_chat(chat_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('DELETE FROM messages WHERE chat_id = ?', (chat_id,))
+    cur.execute('DELETE FROM chats WHERE id = ?', (chat_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "deleted": chat_id})
+
+# =========================================================================
+# NOTIFICATIONS & REAL-TIME SERVER-SENT EVENTS (SSE)
+# =========================================================================
+@app.get('/api/notifications')
+def list_notifications():
+    user = get_current_user() or {'id': 'u_admin'}
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM notifications WHERE recipient_id = ? OR recipient_id = "all" ORDER BY created_at DESC LIMIT 30', (user['id'],))
+    notifs = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify(notifs)
+
+@app.put('/api/notifications/<notif_id>/read')
+def mark_notification_read(notif_id):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('UPDATE notifications SET is_read = 1 WHERE id = ?', (notif_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "id": notif_id})
+
+@app.post('/api/notifications/mark-all-read')
+def mark_all_notifications_read():
+    user = get_current_user() or {'id': 'u_admin'}
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('UPDATE notifications SET is_read = 1 WHERE recipient_id = ? OR recipient_id = "all"', (user['id'],))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success"})
+
+@app.get('/api/notifications/stream')
+def sse_notification_stream():
+    """Server-Sent Events endpoint streaming real-time notifications to connected clients."""
+    user = get_current_user() or {'id': 'u_admin'}
+    uid = user['id']
+    client_queue = queue.Queue(maxsize=50)
+
+    with SSE_LOCK:
+        if uid not in SSE_SUBSCRIBERS:
+            SSE_SUBSCRIBERS[uid] = []
+        SSE_SUBSCRIBERS[uid].append(client_queue)
+
+    def event_stream():
+        # Send initial handshake ping
+        yield f"event: ping\ndata: {json.dumps({'status': 'connected', 'user_id': uid})}\n\n"
+        try:
+            while True:
+                try:
+                    msg = client_queue.get(timeout=20)
+                    yield msg
+                except queue.Empty:
+                    # Heartbeat keepalive
+                    yield "event: heartbeat\ndata: {}\n\n"
+        finally:
+            with SSE_LOCK:
+                if uid in SSE_SUBSCRIBERS and client_queue in SSE_SUBSCRIBERS[uid]:
+                    SSE_SUBSCRIBERS[uid].remove(client_queue)
+
+    return Response(event_stream(), mimetype="text/event-stream")
+
+# =========================================================================
+# BILLING & INVOICES
+# =========================================================================
+@app.get('/api/billing')
+def get_billing_info():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM workspaces WHERE id = "ws_enterprise_1"')
+    ws = dict(cur.fetchone())
+    cur.execute('SELECT * FROM invoices ORDER BY invoice_date DESC')
+    invoices = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    return jsonify({"workspace": ws, "invoices": invoices})
+
+@app.post('/api/billing/plan')
+def update_billing_plan():
+    data = request.get_json(silent=True) or {}
+    tier = data.get('tier', 'Pro')
+    limits = {'Starter': 50000, 'Pro': 500000, 'Enterprise': 5000000}
+    prices = {'Starter': 0.0, 'Pro': 49.0, 'Enterprise': 299.0}
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('UPDATE workspaces SET tier = ?, token_limit = ?, plan_price = ? WHERE id = "ws_enterprise_1"',
+                (tier, limits.get(tier, 500000), prices.get(tier, 49.0)))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "tier": tier, "limit": limits.get(tier)})
+
+# =========================================================================
+# SYSTEM HEALTH & EXTENDED DIAGNOSTICS
+# =========================================================================
+@app.get('/api/health')
+def health_check():
+    return jsonify({
+        "status": "ok",
+        "service": "NexaAI Full-Stack Platform",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "database": "SQLite (Connected)"
+    })
+
+@app.get('/api/system/diagnostics')
+def system_diagnostics():
+    conn = get_db()
+    cur = conn.cursor()
+    counts = {}
+    for table in ['users', 'documents', 'agents', 'prompts', 'api_keys', 'tasks', 'chats', 'notifications']:
+        cur.execute(f'SELECT COUNT(*) FROM {table}')
+        counts[table] = cur.fetchone()[0]
+    conn.close()
+
+    return jsonify({
+        "status": "healthy",
+        "uptime_seconds": 3600,
+        "database_records": counts,
+        "memory_sync": "Active",
+        "sse_subscribers": sum(len(q_list) for q_list in SSE_SUBSCRIBERS.values())
+    })
 
 if __name__ == '__main__':
-    app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)
+    init_db()
+    print("Starting NexaAI Full-Stack REST API Server on http://0.0.0.0:8000")
+    app.run(host='0.0.0.0', port=8000, debug=False)

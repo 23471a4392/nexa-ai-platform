@@ -1,7 +1,7 @@
 /* ==========================================================================
-   NexaAI Enterprise Platform - Handcrafted Professional UI Stylesheet
-   Clean, human-designed design system. Zero synthetic graphics or neon glows.
-   Built for high-trust enterprise environments (e.g. Stripe, Linear, Datadog).
+   NexaAI Enterprise Platform - Full-Stack Design System
+   Handcrafted, human-designed UI with zero synthetic AI graphics.
+   Landing Page + Role-Based Portals + Work Assignments + Auth System.
    ========================================================================== */
 
 :root {
@@ -119,7 +119,213 @@ button, input, select, textarea {
   overflow: hidden;
 }
 
-/* Sidebar */
+/* =========================================================================
+   PUBLIC LANDING PAGE STYLES
+   ========================================================================= */
+.landing-view {
+  width: 100%;
+  min-height: 100vh;
+  background: var(--bg-body);
+  color: var(--text-main);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.landing-nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 16px 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.landing-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.landing-nav-link {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.landing-nav-link:hover {
+  color: var(--text-main);
+}
+
+.landing-hero {
+  padding: 80px 24px 60px;
+  text-align: center;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 24px;
+}
+
+.hero-title {
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: -1.2px;
+  line-height: 1.15;
+  color: var(--text-main);
+  margin-bottom: 20px;
+}
+
+.hero-subtitle {
+  font-size: 18px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  max-width: 720px;
+  margin: 0 auto 32px;
+}
+
+.hero-cta-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 48px;
+  flex-wrap: wrap;
+}
+
+.landing-section {
+  padding: 64px 48px;
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.section-header {
+  text-align: center;
+  max-width: 680px;
+  margin: 0 auto 48px;
+}
+
+.section-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--primary);
+  margin-bottom: 8px;
+}
+
+.section-title {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.6px;
+  margin-bottom: 12px;
+}
+
+.section-desc {
+  font-size: 15px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.feature-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.feature-box:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-focus);
+}
+
+.feature-icon-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--primary-light);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  border: 1px solid var(--primary-border);
+}
+
+.landing-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-sidebar);
+  padding: 48px 48px 32px;
+}
+
+/* =========================================================================
+   ROLE SWITCHER BAR & APPLICATION HEADER
+   ========================================================================= */
+.role-demo-bar {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 8px 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.role-pills-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.role-pill-btn {
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.role-pill-btn:hover {
+  border-color: var(--border-focus);
+  color: var(--text-main);
+}
+
+.role-pill-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+/* =========================================================================
+   SIDEBAR & VIEWPORT
+   ========================================================================= */
 aside.sidebar {
   width: 260px;
   background: var(--bg-sidebar);
@@ -281,7 +487,7 @@ aside.sidebar {
   border-color: var(--border-subtle);
 }
 
-/* Authentic Human Photograph / Monogram Avatar */
+/* Authentic Stock Photograph Avatar */
 .avatar-circle {
   width: 34px;
   height: 34px;
@@ -478,7 +684,9 @@ header.app-header {
   flex: 1;
 }
 
-/* Buttons */
+/* =========================================================================
+   COMPONENTS: Buttons, Cards, Grids, Forms, Tables
+   ========================================================================= */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -543,6 +751,12 @@ header.app-header {
   padding: 5px 10px;
   font-size: 12px;
   border-radius: var(--radius-sm);
+}
+
+.btn-lg {
+  padding: 12px 24px;
+  font-size: 15px;
+  border-radius: var(--radius-md);
 }
 
 .card {
@@ -1359,6 +1573,15 @@ table.data-table tbody tr:hover {
   }
   .chat-sessions-sidebar {
     display: none;
+  }
+  .landing-nav {
+    padding: 16px 20px;
+  }
+  .landing-section {
+    padding: 40px 20px;
+  }
+  .hero-title {
+    font-size: 32px;
   }
 }
 
