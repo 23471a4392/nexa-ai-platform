@@ -19,6 +19,7 @@ from db import get_db, init_db, hash_password, verify_password, needs_rehash
 from diagnostics import get_system_diagnostics
 from middleware.request_id import register_request_id_middleware
 from middleware.errors import register_error_handlers
+from middleware.rate_limit import register_rate_limit_middleware, rate_limiter
 from services.token_service import (
     issue_session_token,
     validate_session_token,
@@ -31,6 +32,7 @@ FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'fr
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
 register_request_id_middleware(app)
+register_rate_limit_middleware(app)
 register_error_handlers(app)
 
 # In-memory simple token map for active sessions: { token: user_id }
@@ -1092,6 +1094,16 @@ def echo_message():
         "reply": "NexaAI received your request.",
         "input": data.get("message", ""),
         "status": "ok"
+    })
+
+
+@app.get('/api/rate-limits/status')
+def rate_limit_status():
+    """Return active sliding-window rate limiter telemetry."""
+    return jsonify({
+        "enabled": app.config.get("RATE_LIMIT_ENABLED", True),
+        "default_limit_per_minute": app.config.get("RATE_LIMIT_MAX", 120),
+        "stats": rate_limiter.stats(),
     })
 
 
