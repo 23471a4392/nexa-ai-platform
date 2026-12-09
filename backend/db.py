@@ -5,6 +5,8 @@ SQLite database manager with real relational schema, migrations, password hashin
 import sqlite3
 import os
 import hashlib
+import hmac
+import secrets
 import json
 import uuid
 from datetime import datetime
@@ -25,13 +27,51 @@ def get_db():
     conn.row_factory = sqlite3.Row
     return conn
 
+PBKDF2_ITERATIONS = 200_000
+LEGACY_SALT = "nexa_enterprise_salt_2026"
+
+
 def hash_password(password: str) -> str:
-    """Generate salted SHA-256 password hash."""
-    salt = "nexa_enterprise_salt_2026"
-    return hashlib.sha256((password + salt).encode('utf-8')).hexdigest()
+    """Generate a salted PBKDF2-HMAC-SHA256 password hash."""
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        'sha256',
+        password.encode('utf-8'),
+        salt.encode('utf-8'),
+        PBKDF2_ITERATIONS,
+    ).hex()
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${digest}"
+
+
+def needs_rehash(hashed: str) -> bool:
+    """Return True if stored password hash uses legacy format or outdated iterations."""
+    if not hashed or not hashed.startswith("pbkdf2_sha256$"):
+        return True
+    try:
+        _, iters, _, _ = hashed.split("$", 3)
+        return int(iters) < PBKDF2_ITERATIONS
+    except ValueError:
+        return True
+
 
 def verify_password(password: str, hashed: str) -> bool:
-    return hash_password(password) == hashed
+    """Verify password against PBKDF2-HMAC-SHA256 or legacy SHA-256 hash using constant-time compare."""
+    if not hashed:
+        return False
+    if hashed.startswith("pbkdf2_sha256$"):
+        try:
+            _, iters_str, salt, expected = hashed.split("$", 3)
+            digest = hashlib.pbkdf2_hmac(
+                'sha256',
+                password.encode('utf-8'),
+                salt.encode('utf-8'),
+                int(iters_str),
+            ).hex()
+            return hmac.compare_digest(digest, expected)
+        except (ValueError, TypeError):
+            return False
+    legacy_digest = hashlib.sha256((password + LEGACY_SALT).encode('utf-8')).hexdigest()
+    return hmac.compare_digest(legacy_digest, hashed)
 
 def init_db():
     """Create all tables and seed initial demo data."""
