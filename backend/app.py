@@ -50,6 +50,7 @@ from services.chunker import persist_document_chunks
 from services.embedder import embed_document_chunks, embed_text
 from services.retriever import hybrid_search
 from services.doc_inspector import get_document_chunks, get_document_detail, summarize_document
+from services.doc_metadata import normalize_tags, update_document_revision, update_document_tags
 from services.doc_parser import format_size_bytes, parse_document_bytes
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -442,22 +443,31 @@ def get_audit_logs():
 def list_documents():
     search = request.args.get('search', '').strip().lower()
     doc_type = request.args.get('type', 'all').strip().lower()
-    
+    tag_filter = request.args.get('tag', '').strip().lower()
+
     conn = get_db()
     cur = conn.cursor()
     query = 'SELECT * FROM documents WHERE 1=1'
     params = []
-    
+
     if doc_type != 'all':
         query += ' AND LOWER(doc_type) = ?'
         params.append(doc_type)
     if search:
         query += ' AND (LOWER(name) LIKE ? OR LOWER(content) LIKE ?)'
         params.extend([f"%{search}%", f"%{search}%"])
-    
+
     query += ' ORDER BY created_at DESC'
     cur.execute(query, params)
-    docs = [dict(r) for r in cur.fetchall()]
+    docs = []
+    for r in cur.fetchall():
+        d = dict(r)
+        tags = json.loads(d.get('tags_json') or '[]')
+        d['tags'] = tags
+        d['version'] = d.get('version') or 1
+        if tag_filter and tag_filter not in [t.lower() for t in tags]:
+            continue
+        docs.append(d)
     conn.close()
     return jsonify(docs)
 
@@ -524,6 +534,7 @@ def create_document():
     doc_type = data.get('type', 'PDF').strip()
     content = data.get('content', '').strip() or 'Indexed knowledge content.'
     size_bytes = data.get('size', '1.5 MB')
+    tags = normalize_tags(data.get('tags', []))
 
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"
     vectors_count = int(len(content) * 1.8) + 120
@@ -532,9 +543,9 @@ def create_document():
     conn = get_db()
     cur = conn.cursor()
     cur.execute('''
-        INSERT INTO documents (id, workspace_id, user_id, name, doc_type, size_bytes, vectors_count, chunks_count, status, content, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (doc_id, 'ws_enterprise_1', user['id'], name, doc_type, size_bytes, vectors_count, 0, 'Indexed', content, now))
+        INSERT INTO documents (id, workspace_id, user_id, name, doc_type, size_bytes, vectors_count, chunks_count, status, content, tags_json, version, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    ''', (doc_id, 'ws_enterprise_1', user['id'], name, doc_type, size_bytes, vectors_count, 0, 'Indexed', content, json.dumps(tags), now))
     conn.commit()
     conn.close()
 
@@ -651,6 +662,30 @@ def document_summary(doc_id):
     if not summary:
         return jsonify({"error": "Document not found"}), 404
     return jsonify(summary)
+
+
+@app.put('/api/documents/<doc_id>/tags')
+def set_document_tags(doc_id):
+    data = request.get_json(silent=True) or {}
+    tags = data.get('tags', [])
+    updated = update_document_tags(doc_id, tags)
+    if updated is None:
+        return jsonify({"error": "Document not found"}), 404
+    return jsonify({"status": "success", "document_id": doc_id, "tags": updated})
+
+
+@app.patch('/api/documents/<doc_id>')
+def patch_document(doc_id):
+    data = request.get_json(silent=True) or {}
+    updated = update_document_revision(
+        doc_id,
+        name=data.get('name'),
+        content=data.get('content'),
+        tags=data.get('tags'),
+    )
+    if not updated:
+        return jsonify({"error": "Document not found"}), 404
+    return jsonify({"status": "success", **updated})
 
 
 @app.delete('/api/documents/<doc_id>')
