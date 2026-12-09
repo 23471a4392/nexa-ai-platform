@@ -72,6 +72,24 @@ def _m0004_agent_runs_table(cur) -> None:
     cur.execute("CREATE INDEX IF NOT EXISTS idx_agent_runs_agent ON agent_runs(agent_id)")
 
 
+def _m0006_prompt_versions_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS prompt_versions (
+            id TEXT PRIMARY KEY,
+            prompt_id TEXT NOT NULL,
+            version_num INTEGER NOT NULL,
+            template TEXT NOT NULL,
+            variables_json TEXT,
+            author_name TEXT,
+            commit_note TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_prompt_versions_pid ON prompt_versions(prompt_id)")
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -110,6 +128,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0003_document_tags_and_version", "Add version and tags_json columns to documents", _m0003_document_tags_and_version),
     ("0004_agent_runs_table", "Create agent_runs execution history table", _m0004_agent_runs_table),
     ("0005_workflows_tables", "Create workflows and workflow_runs orchestration tables", _m0005_workflows_tables),
+    ("0006_prompt_versions_table", "Create prompt_versions history table", _m0006_prompt_versions_table),
 ]
 
 
