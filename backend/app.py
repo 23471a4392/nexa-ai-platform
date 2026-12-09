@@ -52,6 +52,7 @@ from services.retriever import hybrid_search
 from services.doc_inspector import get_document_chunks, get_document_detail, summarize_document
 from services.doc_metadata import normalize_tags, update_document_revision, update_document_tags
 from services.doc_parser import format_size_bytes, parse_document_bytes
+from services.export_service import export_documents
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -636,6 +637,22 @@ def create_embeddings():
     texts = raw_input if isinstance(raw_input, list) else [str(raw_input)]
     vectors = [{"index": idx, "embedding": embed_text(str(t), dims=dims)} for idx, t in enumerate(texts)]
     return jsonify({"model": "nexa-embed-v1", "dims": dims, "data": vectors})
+
+
+@app.get('/api/documents/export')
+def export_documents_endpoint():
+    """Export indexed knowledge base catalog in JSON or CSV format."""
+    fmt = request.args.get('format', 'json')
+    doc_type = request.args.get('type')
+    try:
+        payload, mimetype, filename = export_documents(fmt=fmt, doc_type=doc_type)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    return Response(
+        payload,
+        mimetype=mimetype,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get('/api/documents/<doc_id>')
