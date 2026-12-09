@@ -54,6 +54,7 @@ from services.doc_metadata import normalize_tags, update_document_revision, upda
 from services.doc_parser import format_size_bytes, parse_document_bytes
 from services.export_service import export_documents
 from services.pii_redactor import detect_and_redact_pii
+from services.guardrail_engine import evaluate_guardrails
 from services.rag_chat import build_rag_grounded_reply
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -578,6 +579,15 @@ def create_document():
         "chunks_count": chunks_count,
         "pii_redactions": pii_redactions,
     }), 201
+
+
+@app.post('/api/guardrails/check')
+def check_guardrails_endpoint():
+    """Run prompt-injection and safety policy checks on candidate text."""
+    data = request.get_json(silent=True) or {}
+    text = str(data.get('text', ''))
+    threshold = float(data.get('threshold', 0.8))
+    return jsonify(evaluate_guardrails(text, block_threshold=threshold))
 
 
 @app.post('/api/documents/redact')
@@ -1142,6 +1152,18 @@ def send_chat_message(chat_id):
 
     if not user_text:
         return jsonify({"error": "Message text is required"}), 400
+
+    guardrail = evaluate_guardrails(user_text)
+    if not guardrail["allowed"]:
+        conn = get_db()
+        log_audit(conn, user['id'], user.get('name', 'User'), 'GUARDRAIL_BLOCK', f"Blocked unsafe prompt in {chat_id}")
+        conn.commit()
+        conn.close()
+        return jsonify({
+            "error": "Prompt blocked by NexaAI security guardrails",
+            "code": "guardrail_blocked",
+            "guardrail": guardrail,
+        }), 400
 
     now = datetime.now(timezone.utc).isoformat()
     rag_result = build_rag_grounded_reply(user_text, model)
