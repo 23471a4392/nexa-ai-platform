@@ -56,6 +56,7 @@ from services.export_service import export_documents
 from services.pii_redactor import detect_and_redact_pii
 from services.guardrail_engine import evaluate_guardrails
 from services.knowledge_graph import build_knowledge_graph
+from services.query_cache import rag_query_cache
 from services.rag_chat import build_rag_grounded_reply
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -519,6 +520,7 @@ def upload_document():
     log_audit(conn, user['id'], user['name'], 'DOCUMENT_UPLOAD', f"Parsed and indexed {filename} ({doc_type}, {chunks_count} chunks)")
     conn.commit()
     conn.close()
+    rag_query_cache.invalidate_all()
 
     return jsonify({
         "status": "success",
@@ -570,6 +572,7 @@ def create_document():
     create_notification(conn, 'all', user['id'], 'Document Ingested', f"{name} is indexed and accessible for RAG.", 'success')
     conn.commit()
     conn.close()
+    rag_query_cache.invalidate_all()
 
     return jsonify({
         "status": "success",
@@ -652,12 +655,37 @@ def search_documents():
     if not query:
         return jsonify({"error": "Search query 'q' is required"}), 400
 
+    cache_key = f"{query.lower()}|{top_k}|{(doc_type or 'all').lower()}|{round(alpha, 2)}"
+    cached = rag_query_cache.get(cache_key)
+    if cached is not None:
+        return jsonify({
+            "query": query,
+            "count": len(cached),
+            "cached": True,
+            "results": cached,
+        })
+
     results = hybrid_search(query=query, top_k=top_k, doc_type=doc_type, alpha=alpha)
+    rag_query_cache.set(cache_key, results)
     return jsonify({
         "query": query,
         "count": len(results),
+        "cached": False,
         "results": results,
     })
+
+
+@app.get('/api/cache/stats')
+def cache_stats_endpoint():
+    """Return RAG query cache utilization and hit-rate metrics."""
+    return jsonify(rag_query_cache.stats())
+
+
+@app.post('/api/cache/clear')
+def cache_clear_endpoint():
+    """Clear all cached RAG search responses."""
+    cleared = rag_query_cache.invalidate_all()
+    return jsonify({"status": "success", "cleared_entries": cleared})
 
 
 @app.post('/api/embeddings')
@@ -736,6 +764,7 @@ def patch_document(doc_id):
     )
     if not updated:
         return jsonify({"error": "Document not found"}), 404
+    rag_query_cache.invalidate_all()
     return jsonify({"status": "success", **updated})
 
 
@@ -756,6 +785,7 @@ def delete_document(doc_id):
     log_audit(conn, user['id'], user['name'], 'DOCUMENT_DELETE', f"Deleted document {name}")
     conn.commit()
     conn.close()
+    rag_query_cache.invalidate_all()
     return jsonify({"status": "success", "deleted": doc_id})
 
 # =========================================================================
