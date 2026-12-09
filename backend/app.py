@@ -48,6 +48,7 @@ from services.rbac_service import (
 )
 from services.chunker import persist_document_chunks
 from services.embedder import embed_document_chunks, embed_text
+from services.retriever import hybrid_search
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -529,6 +530,32 @@ def reindex_document(doc_id):
     conn.close()
 
     return jsonify({"status": "success", "vectors_count": new_vectors, "chunks_count": len(persisted_chunks)})
+
+@app.route('/api/documents/search', methods=['GET', 'POST'])
+def search_documents():
+    """Execute hybrid BM25 + vector semantic search across indexed documents."""
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or {}
+        query = str(data.get('query', data.get('q', ''))).strip()
+        top_k = int(data.get('top_k', 5))
+        doc_type = data.get('type')
+        alpha = float(data.get('alpha', 0.6))
+    else:
+        query = request.args.get('q', '').strip()
+        top_k = int(request.args.get('top_k', 5))
+        doc_type = request.args.get('type')
+        alpha = float(request.args.get('alpha', 0.6))
+
+    if not query:
+        return jsonify({"error": "Search query 'q' is required"}), 400
+
+    results = hybrid_search(query=query, top_k=top_k, doc_type=doc_type, alpha=alpha)
+    return jsonify({
+        "query": query,
+        "count": len(results),
+        "results": results,
+    })
+
 
 @app.post('/api/embeddings')
 def create_embeddings():
