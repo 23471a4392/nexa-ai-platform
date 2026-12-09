@@ -1013,7 +1013,11 @@ def system_diagnostics():
         "sse_subscribers": sum(len(q_list) for q_list in SSE_SUBSCRIBERS.values())
     })
 
+@app.route('/favicon.ico')
+def favicon():
+    return ('', 204)
+
 if __name__ == '__main__':
     init_db()
     print("Starting NexaAI Full-Stack REST API Server on http://0.0.0.0:8000")
-    app.run(host='0.0.0.0', port=8000, debug=False)
+    app.run(host='0.0.0.0', port=8000, debug=False, threaded=True)
