@@ -170,13 +170,24 @@ def init_db():
             user_id TEXT,
             name TEXT NOT NULL,
             key_value TEXT NOT NULL,
+            key_hash TEXT,
             prefix TEXT NOT NULL,
             env TEXT NOT NULL DEFAULT 'Production',
             scope TEXT NOT NULL DEFAULT 'Full Access',
+            expires_at TEXT,
+            revoked INTEGER DEFAULT 0,
             last_used TEXT,
             created_at TEXT NOT NULL
         )
     ''')
+    cur.execute('PRAGMA table_info(api_keys)')
+    existing_key_cols = {row[1] for row in cur.fetchall()}
+    if 'key_hash' not in existing_key_cols:
+        cur.execute('ALTER TABLE api_keys ADD COLUMN key_hash TEXT')
+    if 'expires_at' not in existing_key_cols:
+        cur.execute('ALTER TABLE api_keys ADD COLUMN expires_at TEXT')
+    if 'revoked' not in existing_key_cols:
+        cur.execute('ALTER TABLE api_keys ADD COLUMN revoked INTEGER DEFAULT 0')
 
     # 7. Tasks Table (Role-Based Work Assignment)
     cur.execute('''
