@@ -53,6 +53,7 @@ from services.doc_inspector import get_document_chunks, get_document_detail, sum
 from services.doc_metadata import normalize_tags, update_document_revision, update_document_tags
 from services.doc_parser import format_size_bytes, parse_document_bytes
 from services.export_service import export_documents
+from services.pii_redactor import detect_and_redact_pii
 from services.rag_chat import build_rag_grounded_reply
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -537,6 +538,11 @@ def create_document():
     content = data.get('content', '').strip() or 'Indexed knowledge content.'
     size_bytes = data.get('size', '1.5 MB')
     tags = normalize_tags(data.get('tags', []))
+    pii_redactions = 0
+    if data.get('redact_pii'):
+        redaction = detect_and_redact_pii(content)
+        content = redaction['redacted_text']
+        pii_redactions = redaction['redaction_count']
 
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"
     vectors_count = int(len(content) * 1.8) + 120
@@ -569,8 +575,17 @@ def create_document():
         "name": name,
         "doc_type": doc_type,
         "vectors_count": vectors_count,
-        "chunks_count": chunks_count
+        "chunks_count": chunks_count,
+        "pii_redactions": pii_redactions,
     }), 201
+
+
+@app.post('/api/documents/redact')
+def redact_document_preview():
+    """Scan and redact PII from arbitrary document text before indexing."""
+    data = request.get_json(silent=True) or {}
+    text = str(data.get('text', ''))
+    return jsonify(detect_and_redact_pii(text))
 
 @app.post('/api/documents/<doc_id>/reindex')
 def reindex_document(doc_id):
