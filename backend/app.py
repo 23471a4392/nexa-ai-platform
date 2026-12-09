@@ -47,6 +47,7 @@ from services.rbac_service import (
     get_role_permissions,
 )
 from services.chunker import persist_document_chunks
+from services.embedder import embed_document_chunks, embed_text
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -480,6 +481,7 @@ def create_document():
     conn.close()
 
     persisted_chunks = persist_document_chunks(doc_id, content)
+    embed_document_chunks(doc_id)
     chunks_count = len(persisted_chunks)
 
     conn = get_db()
@@ -514,6 +516,7 @@ def reindex_document(doc_id):
     now = datetime.now(timezone.utc).isoformat()
     conn.close()
     persisted_chunks = persist_document_chunks(doc_id, doc['content'] or '')
+    embed_document_chunks(doc_id)
 
     conn = get_db()
     cur = conn.cursor()
@@ -526,6 +529,19 @@ def reindex_document(doc_id):
     conn.close()
 
     return jsonify({"status": "success", "vectors_count": new_vectors, "chunks_count": len(persisted_chunks)})
+
+@app.post('/api/embeddings')
+def create_embeddings():
+    """Generate dense vector embeddings for one or more input texts."""
+    data = request.get_json(silent=True) or {}
+    raw_input = data.get('input', '')
+    dims = int(data.get('dims', 128))
+    if dims < 16 or dims > 1536:
+        return jsonify({"error": "dims must be between 16 and 1536"}), 422
+    texts = raw_input if isinstance(raw_input, list) else [str(raw_input)]
+    vectors = [{"index": idx, "embedding": embed_text(str(t), dims=dims)} for idx, t in enumerate(texts)]
+    return jsonify({"model": "nexa-embed-v1", "dims": dims, "data": vectors})
+
 
 @app.delete('/api/documents/<doc_id>')
 def delete_document(doc_id):
