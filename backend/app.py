@@ -15,7 +15,7 @@ from flask_cors import CORS
 # Add backend directory to sys.path
 sys.path.insert(0, os.path.dirname(__file__))
 
-from db import get_db, init_db, hash_password, verify_password
+from db import get_db, init_db, hash_password, verify_password, needs_rehash
 from diagnostics import get_system_diagnostics
 from middleware.request_id import register_request_id_middleware
 from middleware.errors import register_error_handlers
@@ -187,10 +187,15 @@ def auth_login():
     cur = conn.cursor()
     cur.execute('SELECT * FROM users WHERE email = ?', (email,))
     user = cur.fetchone()
-    conn.close()
 
     if not user or not verify_password(password, user['password_hash']):
+        conn.close()
         return jsonify({"error": "Invalid email or password credentials"}), 401
+
+    if needs_rehash(user['password_hash']):
+        cur.execute('UPDATE users SET password_hash = ? WHERE id = ?', (hash_password(password), user['id']))
+        conn.commit()
+    conn.close()
 
     token = f"token_{uuid.uuid4().hex}"
     SESSIONS[token] = user['id']
