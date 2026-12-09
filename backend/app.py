@@ -49,6 +49,7 @@ from services.rbac_service import (
 from services.chunker import persist_document_chunks
 from services.embedder import embed_document_chunks, embed_text
 from services.retriever import hybrid_search
+from services.doc_inspector import get_document_chunks, get_document_detail, summarize_document
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -568,6 +569,32 @@ def create_embeddings():
     texts = raw_input if isinstance(raw_input, list) else [str(raw_input)]
     vectors = [{"index": idx, "embedding": embed_text(str(t), dims=dims)} for idx, t in enumerate(texts)]
     return jsonify({"model": "nexa-embed-v1", "dims": dims, "data": vectors})
+
+
+@app.get('/api/documents/<doc_id>')
+def get_document_by_id(doc_id):
+    doc = get_document_detail(doc_id)
+    if not doc:
+        return jsonify({"error": "Document not found"}), 404
+    return jsonify(doc)
+
+
+@app.get('/api/documents/<doc_id>/chunks')
+def list_document_chunks(doc_id):
+    include_vectors = request.args.get('include_vectors', 'false').lower() in ('1', 'true', 'yes')
+    chunks = get_document_chunks(doc_id, include_vectors=include_vectors)
+    if chunks is None:
+        return jsonify({"error": "Document not found"}), 404
+    return jsonify({"document_id": doc_id, "count": len(chunks), "chunks": chunks})
+
+
+@app.get('/api/documents/<doc_id>/summary')
+def document_summary(doc_id):
+    max_sentences = int(request.args.get('sentences', 3))
+    summary = summarize_document(doc_id, max_sentences=max(1, min(10, max_sentences)))
+    if not summary:
+        return jsonify({"error": "Document not found"}), 404
+    return jsonify(summary)
 
 
 @app.delete('/api/documents/<doc_id>')
