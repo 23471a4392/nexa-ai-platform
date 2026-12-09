@@ -262,6 +262,20 @@ def init_db():
         )
     ''')
 
+    # 13. User Sessions Table (Persistent HMAC Session Store)
+    cur.execute('''
+        CREATE TABLE IF NOT EXISTS user_sessions (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            token_hash TEXT UNIQUE NOT NULL,
+            expires_at TEXT NOT NULL,
+            revoked INTEGER DEFAULT 0,
+            ip_address TEXT,
+            user_agent TEXT,
+            created_at TEXT NOT NULL
+        )
+    ''')
+
     conn.commit()
 
     # --- Seed Initial Data if empty ---
