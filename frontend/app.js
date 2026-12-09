@@ -1,1208 +1,2336 @@
-const API='http://localhost:8000/api';
-const pages={overview:{title:'Overview',html:()=>`<div class="grid"><div class="card"><div class="muted">Total Requests</div><div class="metric">4,821</div><div class="positive">↑ 18.4% this month</div></div><div class="card"><div class="muted">Tokens Processed</div><div class="metric">184.3K</div><div class="positive">↑ 12.8% this month</div></div><div class="card"><div class="muted">Active Users</div><div class="metric">1,284</div><div class="positive">↑ 7.2% this month</div></div><div class="card"><div class="muted">AI Spend</div><div class="metric">$37.42</div><div class="positive">↓ 4.1% this month</div></div></div><div class="split section"><div class="card"><h2>Usage Analytics</h2><div class="muted">Requests across the last 12 months</div><div class="chart">${[42,65,52,76,58,83,70,92,64,78,88,96].map(x=>`<div class="bar" style="height:${x}%"></div>`).join('')}</div></div><div class="card"><h2>Recent Activity</h2><div class="list"><div class="row"><span>Document indexed</span><span class="pill">2m</span></div><div class="row"><span>Agent deployed</span><span class="pill">18m</span></div><div class="row"><span>API key created</span><span class="pill">42m</span></div><div class="row"><span>New workspace member</span><span class="pill">1h</span></div></div></div></div>`},chat:{title:'AI Chat',html:()=>`<div class="chatbox"><div class="messages" id="messages"><div class="bubble">Hello! I'm NexaAI. Ask me anything or describe a task.</div></div><div class="composer"><input id="chatInput" placeholder="Message NexaAI..."><button class="btn" id="send">Send</button></div></div>`},documents:{title:'Documents',html:()=>`<div class="card"><h2>Document Intelligence</h2><p class="muted">Upload and index knowledge for RAG-powered answers.</p><input class="input" id="docName" placeholder="Document name"><button class="btn" id="addDoc">Index document</button><div id="docList" class="list section"></div></div>`},agents:{title:'Agents',html:()=>`<div class="card"><h2>AI Agents</h2><p class="muted">Create task-oriented autonomous workflows.</p><input class="input" id="agentName" placeholder="Agent name"><button class="btn" id="addAgent">Deploy agent</button><div id="agentList" class="list section"></div></div>`},prompts:{title:'Prompts',html:()=>`<div class="grid"><div class="card"><h2>Prompt Library</h2><p class="muted">Reusable production prompts for teams.</p><button class="btn">Create prompt</button></div><div class="card"><h2>Evaluation</h2><p class="muted">Compare prompt versions with quality metrics.</p><button class="btn">Run evaluation</button></div></div>`},analytics:{title:'Analytics',html:()=>`<div class="grid"><div class="card"><div class="muted">P95 Latency</div><div class="metric">1.82s</div></div><div class="card"><div class="muted">Success Rate</div><div class="metric">99.2%</div></div><div class="card"><div class="muted">Avg Tokens</div><div class="metric">38.2</div></div><div class="card"><div class="muted">Cost / Request</div><div class="metric">$0.007</div></div></div>`},api:{title:'API Keys',html:()=>`<div class="card"><h2>Developer API</h2><p class="muted">Manage keys used by your applications.</p><button class="btn" id="newKey">Create API key</button><div id="keyList" class="list section"></div></div>`},billing:{title:'Billing',html:()=>`<div class="grid"><div class="card"><div class="muted">Current Plan</div><div class="metric">Pro</div><p>Usage-based AI platform access</p><button class="btn">Manage plan</button></div><div class="card"><div class="muted">Current period</div><div class="metric">$37.42</div><p class="muted">Next invoice: Sep 1, 2026</p></div></div>`}};
-function render(p){document.querySelector('#title').textContent=pages[p].title;document.querySelector('#content').innerHTML=pages[p].html();if(p==='chat')setupChat();if(p==='documents')loadDocs();if(p==='agents')loadAgents();if(p==='api')loadKeys()}
-document.querySelectorAll('.nav[data-page]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.remove('active'));b.classList.add('active');render(b.dataset.page)});render('overview');
-async function setupChat(){const input=document.querySelector('#chatInput');document.querySelector('#send').onclick=async()=>{let m=input.value.trim();if(!m)return;let box=document.querySelector('#messages');box.innerHTML+=`<div class="bubble user">${m.replaceAll('<','&lt;')}</div>`;input.value='';try{let r=await fetch(API+'/echo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:m})});let d=await r.json();box.innerHTML+=`<div class="bubble">${d.reply}</div>`}catch(e){box.innerHTML+=`<div class="bubble">Backend is offline. Start Flask on port 8000.</div>`}box.scrollTop=box.scrollHeight}}
-async function loadDocs(){let el=document.querySelector('#docList');el.innerHTML='<div class="muted">No documents indexed.</div>';document.querySelector('#addDoc').onclick=async()=>{let name=document.querySelector('#docName').value||'Untitled document';try{await fetch(API+'/documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})}catch(e){}el.innerHTML+=`<div class="row"><span>${name}</span><span class="pill">indexed</span></div>`}}
-async function loadAgents(){let el=document.querySelector('#agentList');el.innerHTML='<div class="muted">No agents deployed.</div>';document.querySelector('#addAgent').onclick=async()=>{let name=document.querySelector('#agentName').value||'Untitled Agent';try{await fetch(API+'/agents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})}catch(e){}el.innerHTML+=`<div class="row"><span>${name}</span><span class="pill">active</span></div>`}}
-async function loadKeys(){let el=document.querySelector('#keyList');el.innerHTML='<div class="muted">No API keys created.</div>';document.querySelector('#newKey').onclick=async()=>{try{await fetch(API+'/keys',{method:'POST'})}catch(e){}el.innerHTML+=`<div class="row"><span>nx_live_••••••••</span><span class="pill">active</span></div>`}}
+/**
+ * NexaAI Enterprise Platform - Full-Stack Client Application Engine
+ * Connects directly to Flask backend & SQLite database with Server-Sent Events (SSE).
+ * Handles Landing Page, Authentication, 5 Role Portals, and Cross-User Work Assignments.
+ */
 
-function platformUtility0001(input) { const value = input ?? ""; return { index: 1, value, normalized: String(value).trim() }; }
-function platformUtility0002(input) { const value = input ?? ""; return { index: 2, value, normalized: String(value).trim() }; }
-function platformUtility0003(input) { const value = input ?? ""; return { index: 3, value, normalized: String(value).trim() }; }
-function platformUtility0004(input) { const value = input ?? ""; return { index: 4, value, normalized: String(value).trim() }; }
-function platformUtility0005(input) { const value = input ?? ""; return { index: 5, value, normalized: String(value).trim() }; }
-function platformUtility0006(input) { const value = input ?? ""; return { index: 6, value, normalized: String(value).trim() }; }
-function platformUtility0007(input) { const value = input ?? ""; return { index: 7, value, normalized: String(value).trim() }; }
-function platformUtility0008(input) { const value = input ?? ""; return { index: 8, value, normalized: String(value).trim() }; }
-function platformUtility0009(input) { const value = input ?? ""; return { index: 9, value, normalized: String(value).trim() }; }
-function platformUtility0010(input) { const value = input ?? ""; return { index: 10, value, normalized: String(value).trim() }; }
-function platformUtility0011(input) { const value = input ?? ""; return { index: 11, value, normalized: String(value).trim() }; }
-function platformUtility0012(input) { const value = input ?? ""; return { index: 12, value, normalized: String(value).trim() }; }
-function platformUtility0013(input) { const value = input ?? ""; return { index: 13, value, normalized: String(value).trim() }; }
-function platformUtility0014(input) { const value = input ?? ""; return { index: 14, value, normalized: String(value).trim() }; }
-function platformUtility0015(input) { const value = input ?? ""; return { index: 15, value, normalized: String(value).trim() }; }
-function platformUtility0016(input) { const value = input ?? ""; return { index: 16, value, normalized: String(value).trim() }; }
-function platformUtility0017(input) { const value = input ?? ""; return { index: 17, value, normalized: String(value).trim() }; }
-function platformUtility0018(input) { const value = input ?? ""; return { index: 18, value, normalized: String(value).trim() }; }
-function platformUtility0019(input) { const value = input ?? ""; return { index: 19, value, normalized: String(value).trim() }; }
-function platformUtility0020(input) { const value = input ?? ""; return { index: 20, value, normalized: String(value).trim() }; }
-function platformUtility0021(input) { const value = input ?? ""; return { index: 21, value, normalized: String(value).trim() }; }
-function platformUtility0022(input) { const value = input ?? ""; return { index: 22, value, normalized: String(value).trim() }; }
-function platformUtility0023(input) { const value = input ?? ""; return { index: 23, value, normalized: String(value).trim() }; }
-function platformUtility0024(input) { const value = input ?? ""; return { index: 24, value, normalized: String(value).trim() }; }
-function platformUtility0025(input) { const value = input ?? ""; return { index: 25, value, normalized: String(value).trim() }; }
-function platformUtility0026(input) { const value = input ?? ""; return { index: 26, value, normalized: String(value).trim() }; }
-function platformUtility0027(input) { const value = input ?? ""; return { index: 27, value, normalized: String(value).trim() }; }
-function platformUtility0028(input) { const value = input ?? ""; return { index: 28, value, normalized: String(value).trim() }; }
-function platformUtility0029(input) { const value = input ?? ""; return { index: 29, value, normalized: String(value).trim() }; }
-function platformUtility0030(input) { const value = input ?? ""; return { index: 30, value, normalized: String(value).trim() }; }
-function platformUtility0031(input) { const value = input ?? ""; return { index: 31, value, normalized: String(value).trim() }; }
-function platformUtility0032(input) { const value = input ?? ""; return { index: 32, value, normalized: String(value).trim() }; }
-function platformUtility0033(input) { const value = input ?? ""; return { index: 33, value, normalized: String(value).trim() }; }
-function platformUtility0034(input) { const value = input ?? ""; return { index: 34, value, normalized: String(value).trim() }; }
-function platformUtility0035(input) { const value = input ?? ""; return { index: 35, value, normalized: String(value).trim() }; }
-function platformUtility0036(input) { const value = input ?? ""; return { index: 36, value, normalized: String(value).trim() }; }
-function platformUtility0037(input) { const value = input ?? ""; return { index: 37, value, normalized: String(value).trim() }; }
-function platformUtility0038(input) { const value = input ?? ""; return { index: 38, value, normalized: String(value).trim() }; }
-function platformUtility0039(input) { const value = input ?? ""; return { index: 39, value, normalized: String(value).trim() }; }
-function platformUtility0040(input) { const value = input ?? ""; return { index: 40, value, normalized: String(value).trim() }; }
-function platformUtility0041(input) { const value = input ?? ""; return { index: 41, value, normalized: String(value).trim() }; }
-function platformUtility0042(input) { const value = input ?? ""; return { index: 42, value, normalized: String(value).trim() }; }
-function platformUtility0043(input) { const value = input ?? ""; return { index: 43, value, normalized: String(value).trim() }; }
-function platformUtility0044(input) { const value = input ?? ""; return { index: 44, value, normalized: String(value).trim() }; }
-function platformUtility0045(input) { const value = input ?? ""; return { index: 45, value, normalized: String(value).trim() }; }
-function platformUtility0046(input) { const value = input ?? ""; return { index: 46, value, normalized: String(value).trim() }; }
-function platformUtility0047(input) { const value = input ?? ""; return { index: 47, value, normalized: String(value).trim() }; }
-function platformUtility0048(input) { const value = input ?? ""; return { index: 48, value, normalized: String(value).trim() }; }
-function platformUtility0049(input) { const value = input ?? ""; return { index: 49, value, normalized: String(value).trim() }; }
-function platformUtility0050(input) { const value = input ?? ""; return { index: 50, value, normalized: String(value).trim() }; }
-function platformUtility0051(input) { const value = input ?? ""; return { index: 51, value, normalized: String(value).trim() }; }
-function platformUtility0052(input) { const value = input ?? ""; return { index: 52, value, normalized: String(value).trim() }; }
-function platformUtility0053(input) { const value = input ?? ""; return { index: 53, value, normalized: String(value).trim() }; }
-function platformUtility0054(input) { const value = input ?? ""; return { index: 54, value, normalized: String(value).trim() }; }
-function platformUtility0055(input) { const value = input ?? ""; return { index: 55, value, normalized: String(value).trim() }; }
-function platformUtility0056(input) { const value = input ?? ""; return { index: 56, value, normalized: String(value).trim() }; }
-function platformUtility0057(input) { const value = input ?? ""; return { index: 57, value, normalized: String(value).trim() }; }
-function platformUtility0058(input) { const value = input ?? ""; return { index: 58, value, normalized: String(value).trim() }; }
-function platformUtility0059(input) { const value = input ?? ""; return { index: 59, value, normalized: String(value).trim() }; }
-function platformUtility0060(input) { const value = input ?? ""; return { index: 60, value, normalized: String(value).trim() }; }
-function platformUtility0061(input) { const value = input ?? ""; return { index: 61, value, normalized: String(value).trim() }; }
-function platformUtility0062(input) { const value = input ?? ""; return { index: 62, value, normalized: String(value).trim() }; }
-function platformUtility0063(input) { const value = input ?? ""; return { index: 63, value, normalized: String(value).trim() }; }
-function platformUtility0064(input) { const value = input ?? ""; return { index: 64, value, normalized: String(value).trim() }; }
-function platformUtility0065(input) { const value = input ?? ""; return { index: 65, value, normalized: String(value).trim() }; }
-function platformUtility0066(input) { const value = input ?? ""; return { index: 66, value, normalized: String(value).trim() }; }
-function platformUtility0067(input) { const value = input ?? ""; return { index: 67, value, normalized: String(value).trim() }; }
-function platformUtility0068(input) { const value = input ?? ""; return { index: 68, value, normalized: String(value).trim() }; }
-function platformUtility0069(input) { const value = input ?? ""; return { index: 69, value, normalized: String(value).trim() }; }
-function platformUtility0070(input) { const value = input ?? ""; return { index: 70, value, normalized: String(value).trim() }; }
-function platformUtility0071(input) { const value = input ?? ""; return { index: 71, value, normalized: String(value).trim() }; }
-function platformUtility0072(input) { const value = input ?? ""; return { index: 72, value, normalized: String(value).trim() }; }
-function platformUtility0073(input) { const value = input ?? ""; return { index: 73, value, normalized: String(value).trim() }; }
-function platformUtility0074(input) { const value = input ?? ""; return { index: 74, value, normalized: String(value).trim() }; }
-function platformUtility0075(input) { const value = input ?? ""; return { index: 75, value, normalized: String(value).trim() }; }
-function platformUtility0076(input) { const value = input ?? ""; return { index: 76, value, normalized: String(value).trim() }; }
-function platformUtility0077(input) { const value = input ?? ""; return { index: 77, value, normalized: String(value).trim() }; }
-function platformUtility0078(input) { const value = input ?? ""; return { index: 78, value, normalized: String(value).trim() }; }
-function platformUtility0079(input) { const value = input ?? ""; return { index: 79, value, normalized: String(value).trim() }; }
-function platformUtility0080(input) { const value = input ?? ""; return { index: 80, value, normalized: String(value).trim() }; }
-function platformUtility0081(input) { const value = input ?? ""; return { index: 81, value, normalized: String(value).trim() }; }
-function platformUtility0082(input) { const value = input ?? ""; return { index: 82, value, normalized: String(value).trim() }; }
-function platformUtility0083(input) { const value = input ?? ""; return { index: 83, value, normalized: String(value).trim() }; }
-function platformUtility0084(input) { const value = input ?? ""; return { index: 84, value, normalized: String(value).trim() }; }
-function platformUtility0085(input) { const value = input ?? ""; return { index: 85, value, normalized: String(value).trim() }; }
-function platformUtility0086(input) { const value = input ?? ""; return { index: 86, value, normalized: String(value).trim() }; }
-function platformUtility0087(input) { const value = input ?? ""; return { index: 87, value, normalized: String(value).trim() }; }
-function platformUtility0088(input) { const value = input ?? ""; return { index: 88, value, normalized: String(value).trim() }; }
-function platformUtility0089(input) { const value = input ?? ""; return { index: 89, value, normalized: String(value).trim() }; }
-function platformUtility0090(input) { const value = input ?? ""; return { index: 90, value, normalized: String(value).trim() }; }
-function platformUtility0091(input) { const value = input ?? ""; return { index: 91, value, normalized: String(value).trim() }; }
-function platformUtility0092(input) { const value = input ?? ""; return { index: 92, value, normalized: String(value).trim() }; }
-function platformUtility0093(input) { const value = input ?? ""; return { index: 93, value, normalized: String(value).trim() }; }
-function platformUtility0094(input) { const value = input ?? ""; return { index: 94, value, normalized: String(value).trim() }; }
-function platformUtility0095(input) { const value = input ?? ""; return { index: 95, value, normalized: String(value).trim() }; }
-function platformUtility0096(input) { const value = input ?? ""; return { index: 96, value, normalized: String(value).trim() }; }
-function platformUtility0097(input) { const value = input ?? ""; return { index: 97, value, normalized: String(value).trim() }; }
-function platformUtility0098(input) { const value = input ?? ""; return { index: 98, value, normalized: String(value).trim() }; }
-function platformUtility0099(input) { const value = input ?? ""; return { index: 99, value, normalized: String(value).trim() }; }
-function platformUtility0100(input) { const value = input ?? ""; return { index: 100, value, normalized: String(value).trim() }; }
-function platformUtility0101(input) { const value = input ?? ""; return { index: 101, value, normalized: String(value).trim() }; }
-function platformUtility0102(input) { const value = input ?? ""; return { index: 102, value, normalized: String(value).trim() }; }
-function platformUtility0103(input) { const value = input ?? ""; return { index: 103, value, normalized: String(value).trim() }; }
-function platformUtility0104(input) { const value = input ?? ""; return { index: 104, value, normalized: String(value).trim() }; }
-function platformUtility0105(input) { const value = input ?? ""; return { index: 105, value, normalized: String(value).trim() }; }
-function platformUtility0106(input) { const value = input ?? ""; return { index: 106, value, normalized: String(value).trim() }; }
-function platformUtility0107(input) { const value = input ?? ""; return { index: 107, value, normalized: String(value).trim() }; }
-function platformUtility0108(input) { const value = input ?? ""; return { index: 108, value, normalized: String(value).trim() }; }
-function platformUtility0109(input) { const value = input ?? ""; return { index: 109, value, normalized: String(value).trim() }; }
-function platformUtility0110(input) { const value = input ?? ""; return { index: 110, value, normalized: String(value).trim() }; }
-function platformUtility0111(input) { const value = input ?? ""; return { index: 111, value, normalized: String(value).trim() }; }
-function platformUtility0112(input) { const value = input ?? ""; return { index: 112, value, normalized: String(value).trim() }; }
-function platformUtility0113(input) { const value = input ?? ""; return { index: 113, value, normalized: String(value).trim() }; }
-function platformUtility0114(input) { const value = input ?? ""; return { index: 114, value, normalized: String(value).trim() }; }
-function platformUtility0115(input) { const value = input ?? ""; return { index: 115, value, normalized: String(value).trim() }; }
-function platformUtility0116(input) { const value = input ?? ""; return { index: 116, value, normalized: String(value).trim() }; }
-function platformUtility0117(input) { const value = input ?? ""; return { index: 117, value, normalized: String(value).trim() }; }
-function platformUtility0118(input) { const value = input ?? ""; return { index: 118, value, normalized: String(value).trim() }; }
-function platformUtility0119(input) { const value = input ?? ""; return { index: 119, value, normalized: String(value).trim() }; }
-function platformUtility0120(input) { const value = input ?? ""; return { index: 120, value, normalized: String(value).trim() }; }
-function platformUtility0121(input) { const value = input ?? ""; return { index: 121, value, normalized: String(value).trim() }; }
-function platformUtility0122(input) { const value = input ?? ""; return { index: 122, value, normalized: String(value).trim() }; }
-function platformUtility0123(input) { const value = input ?? ""; return { index: 123, value, normalized: String(value).trim() }; }
-function platformUtility0124(input) { const value = input ?? ""; return { index: 124, value, normalized: String(value).trim() }; }
-function platformUtility0125(input) { const value = input ?? ""; return { index: 125, value, normalized: String(value).trim() }; }
-function platformUtility0126(input) { const value = input ?? ""; return { index: 126, value, normalized: String(value).trim() }; }
-function platformUtility0127(input) { const value = input ?? ""; return { index: 127, value, normalized: String(value).trim() }; }
-function platformUtility0128(input) { const value = input ?? ""; return { index: 128, value, normalized: String(value).trim() }; }
-function platformUtility0129(input) { const value = input ?? ""; return { index: 129, value, normalized: String(value).trim() }; }
-function platformUtility0130(input) { const value = input ?? ""; return { index: 130, value, normalized: String(value).trim() }; }
-function platformUtility0131(input) { const value = input ?? ""; return { index: 131, value, normalized: String(value).trim() }; }
-function platformUtility0132(input) { const value = input ?? ""; return { index: 132, value, normalized: String(value).trim() }; }
-function platformUtility0133(input) { const value = input ?? ""; return { index: 133, value, normalized: String(value).trim() }; }
-function platformUtility0134(input) { const value = input ?? ""; return { index: 134, value, normalized: String(value).trim() }; }
-function platformUtility0135(input) { const value = input ?? ""; return { index: 135, value, normalized: String(value).trim() }; }
-function platformUtility0136(input) { const value = input ?? ""; return { index: 136, value, normalized: String(value).trim() }; }
-function platformUtility0137(input) { const value = input ?? ""; return { index: 137, value, normalized: String(value).trim() }; }
-function platformUtility0138(input) { const value = input ?? ""; return { index: 138, value, normalized: String(value).trim() }; }
-function platformUtility0139(input) { const value = input ?? ""; return { index: 139, value, normalized: String(value).trim() }; }
-function platformUtility0140(input) { const value = input ?? ""; return { index: 140, value, normalized: String(value).trim() }; }
-function platformUtility0141(input) { const value = input ?? ""; return { index: 141, value, normalized: String(value).trim() }; }
-function platformUtility0142(input) { const value = input ?? ""; return { index: 142, value, normalized: String(value).trim() }; }
-function platformUtility0143(input) { const value = input ?? ""; return { index: 143, value, normalized: String(value).trim() }; }
-function platformUtility0144(input) { const value = input ?? ""; return { index: 144, value, normalized: String(value).trim() }; }
-function platformUtility0145(input) { const value = input ?? ""; return { index: 145, value, normalized: String(value).trim() }; }
-function platformUtility0146(input) { const value = input ?? ""; return { index: 146, value, normalized: String(value).trim() }; }
-function platformUtility0147(input) { const value = input ?? ""; return { index: 147, value, normalized: String(value).trim() }; }
-function platformUtility0148(input) { const value = input ?? ""; return { index: 148, value, normalized: String(value).trim() }; }
-function platformUtility0149(input) { const value = input ?? ""; return { index: 149, value, normalized: String(value).trim() }; }
-function platformUtility0150(input) { const value = input ?? ""; return { index: 150, value, normalized: String(value).trim() }; }
-function platformUtility0151(input) { const value = input ?? ""; return { index: 151, value, normalized: String(value).trim() }; }
-function platformUtility0152(input) { const value = input ?? ""; return { index: 152, value, normalized: String(value).trim() }; }
-function platformUtility0153(input) { const value = input ?? ""; return { index: 153, value, normalized: String(value).trim() }; }
-function platformUtility0154(input) { const value = input ?? ""; return { index: 154, value, normalized: String(value).trim() }; }
-function platformUtility0155(input) { const value = input ?? ""; return { index: 155, value, normalized: String(value).trim() }; }
-function platformUtility0156(input) { const value = input ?? ""; return { index: 156, value, normalized: String(value).trim() }; }
-function platformUtility0157(input) { const value = input ?? ""; return { index: 157, value, normalized: String(value).trim() }; }
-function platformUtility0158(input) { const value = input ?? ""; return { index: 158, value, normalized: String(value).trim() }; }
-function platformUtility0159(input) { const value = input ?? ""; return { index: 159, value, normalized: String(value).trim() }; }
-function platformUtility0160(input) { const value = input ?? ""; return { index: 160, value, normalized: String(value).trim() }; }
-function platformUtility0161(input) { const value = input ?? ""; return { index: 161, value, normalized: String(value).trim() }; }
-function platformUtility0162(input) { const value = input ?? ""; return { index: 162, value, normalized: String(value).trim() }; }
-function platformUtility0163(input) { const value = input ?? ""; return { index: 163, value, normalized: String(value).trim() }; }
-function platformUtility0164(input) { const value = input ?? ""; return { index: 164, value, normalized: String(value).trim() }; }
-function platformUtility0165(input) { const value = input ?? ""; return { index: 165, value, normalized: String(value).trim() }; }
-function platformUtility0166(input) { const value = input ?? ""; return { index: 166, value, normalized: String(value).trim() }; }
-function platformUtility0167(input) { const value = input ?? ""; return { index: 167, value, normalized: String(value).trim() }; }
-function platformUtility0168(input) { const value = input ?? ""; return { index: 168, value, normalized: String(value).trim() }; }
-function platformUtility0169(input) { const value = input ?? ""; return { index: 169, value, normalized: String(value).trim() }; }
-function platformUtility0170(input) { const value = input ?? ""; return { index: 170, value, normalized: String(value).trim() }; }
-function platformUtility0171(input) { const value = input ?? ""; return { index: 171, value, normalized: String(value).trim() }; }
-function platformUtility0172(input) { const value = input ?? ""; return { index: 172, value, normalized: String(value).trim() }; }
-function platformUtility0173(input) { const value = input ?? ""; return { index: 173, value, normalized: String(value).trim() }; }
-function platformUtility0174(input) { const value = input ?? ""; return { index: 174, value, normalized: String(value).trim() }; }
-function platformUtility0175(input) { const value = input ?? ""; return { index: 175, value, normalized: String(value).trim() }; }
-function platformUtility0176(input) { const value = input ?? ""; return { index: 176, value, normalized: String(value).trim() }; }
-function platformUtility0177(input) { const value = input ?? ""; return { index: 177, value, normalized: String(value).trim() }; }
-function platformUtility0178(input) { const value = input ?? ""; return { index: 178, value, normalized: String(value).trim() }; }
-function platformUtility0179(input) { const value = input ?? ""; return { index: 179, value, normalized: String(value).trim() }; }
-function platformUtility0180(input) { const value = input ?? ""; return { index: 180, value, normalized: String(value).trim() }; }
-function platformUtility0181(input) { const value = input ?? ""; return { index: 181, value, normalized: String(value).trim() }; }
-function platformUtility0182(input) { const value = input ?? ""; return { index: 182, value, normalized: String(value).trim() }; }
-function platformUtility0183(input) { const value = input ?? ""; return { index: 183, value, normalized: String(value).trim() }; }
-function platformUtility0184(input) { const value = input ?? ""; return { index: 184, value, normalized: String(value).trim() }; }
-function platformUtility0185(input) { const value = input ?? ""; return { index: 185, value, normalized: String(value).trim() }; }
-function platformUtility0186(input) { const value = input ?? ""; return { index: 186, value, normalized: String(value).trim() }; }
-function platformUtility0187(input) { const value = input ?? ""; return { index: 187, value, normalized: String(value).trim() }; }
-function platformUtility0188(input) { const value = input ?? ""; return { index: 188, value, normalized: String(value).trim() }; }
-function platformUtility0189(input) { const value = input ?? ""; return { index: 189, value, normalized: String(value).trim() }; }
-function platformUtility0190(input) { const value = input ?? ""; return { index: 190, value, normalized: String(value).trim() }; }
-function platformUtility0191(input) { const value = input ?? ""; return { index: 191, value, normalized: String(value).trim() }; }
-function platformUtility0192(input) { const value = input ?? ""; return { index: 192, value, normalized: String(value).trim() }; }
-function platformUtility0193(input) { const value = input ?? ""; return { index: 193, value, normalized: String(value).trim() }; }
-function platformUtility0194(input) { const value = input ?? ""; return { index: 194, value, normalized: String(value).trim() }; }
-function platformUtility0195(input) { const value = input ?? ""; return { index: 195, value, normalized: String(value).trim() }; }
-function platformUtility0196(input) { const value = input ?? ""; return { index: 196, value, normalized: String(value).trim() }; }
-function platformUtility0197(input) { const value = input ?? ""; return { index: 197, value, normalized: String(value).trim() }; }
-function platformUtility0198(input) { const value = input ?? ""; return { index: 198, value, normalized: String(value).trim() }; }
-function platformUtility0199(input) { const value = input ?? ""; return { index: 199, value, normalized: String(value).trim() }; }
-function platformUtility0200(input) { const value = input ?? ""; return { index: 200, value, normalized: String(value).trim() }; }
-function platformUtility0201(input) { const value = input ?? ""; return { index: 201, value, normalized: String(value).trim() }; }
-function platformUtility0202(input) { const value = input ?? ""; return { index: 202, value, normalized: String(value).trim() }; }
-function platformUtility0203(input) { const value = input ?? ""; return { index: 203, value, normalized: String(value).trim() }; }
-function platformUtility0204(input) { const value = input ?? ""; return { index: 204, value, normalized: String(value).trim() }; }
-function platformUtility0205(input) { const value = input ?? ""; return { index: 205, value, normalized: String(value).trim() }; }
-function platformUtility0206(input) { const value = input ?? ""; return { index: 206, value, normalized: String(value).trim() }; }
-function platformUtility0207(input) { const value = input ?? ""; return { index: 207, value, normalized: String(value).trim() }; }
-function platformUtility0208(input) { const value = input ?? ""; return { index: 208, value, normalized: String(value).trim() }; }
-function platformUtility0209(input) { const value = input ?? ""; return { index: 209, value, normalized: String(value).trim() }; }
-function platformUtility0210(input) { const value = input ?? ""; return { index: 210, value, normalized: String(value).trim() }; }
-function platformUtility0211(input) { const value = input ?? ""; return { index: 211, value, normalized: String(value).trim() }; }
-function platformUtility0212(input) { const value = input ?? ""; return { index: 212, value, normalized: String(value).trim() }; }
-function platformUtility0213(input) { const value = input ?? ""; return { index: 213, value, normalized: String(value).trim() }; }
-function platformUtility0214(input) { const value = input ?? ""; return { index: 214, value, normalized: String(value).trim() }; }
-function platformUtility0215(input) { const value = input ?? ""; return { index: 215, value, normalized: String(value).trim() }; }
-function platformUtility0216(input) { const value = input ?? ""; return { index: 216, value, normalized: String(value).trim() }; }
-function platformUtility0217(input) { const value = input ?? ""; return { index: 217, value, normalized: String(value).trim() }; }
-function platformUtility0218(input) { const value = input ?? ""; return { index: 218, value, normalized: String(value).trim() }; }
-function platformUtility0219(input) { const value = input ?? ""; return { index: 219, value, normalized: String(value).trim() }; }
-function platformUtility0220(input) { const value = input ?? ""; return { index: 220, value, normalized: String(value).trim() }; }
-function platformUtility0221(input) { const value = input ?? ""; return { index: 221, value, normalized: String(value).trim() }; }
-function platformUtility0222(input) { const value = input ?? ""; return { index: 222, value, normalized: String(value).trim() }; }
-function platformUtility0223(input) { const value = input ?? ""; return { index: 223, value, normalized: String(value).trim() }; }
-function platformUtility0224(input) { const value = input ?? ""; return { index: 224, value, normalized: String(value).trim() }; }
-function platformUtility0225(input) { const value = input ?? ""; return { index: 225, value, normalized: String(value).trim() }; }
-function platformUtility0226(input) { const value = input ?? ""; return { index: 226, value, normalized: String(value).trim() }; }
-function platformUtility0227(input) { const value = input ?? ""; return { index: 227, value, normalized: String(value).trim() }; }
-function platformUtility0228(input) { const value = input ?? ""; return { index: 228, value, normalized: String(value).trim() }; }
-function platformUtility0229(input) { const value = input ?? ""; return { index: 229, value, normalized: String(value).trim() }; }
-function platformUtility0230(input) { const value = input ?? ""; return { index: 230, value, normalized: String(value).trim() }; }
-function platformUtility0231(input) { const value = input ?? ""; return { index: 231, value, normalized: String(value).trim() }; }
-function platformUtility0232(input) { const value = input ?? ""; return { index: 232, value, normalized: String(value).trim() }; }
-function platformUtility0233(input) { const value = input ?? ""; return { index: 233, value, normalized: String(value).trim() }; }
-function platformUtility0234(input) { const value = input ?? ""; return { index: 234, value, normalized: String(value).trim() }; }
-function platformUtility0235(input) { const value = input ?? ""; return { index: 235, value, normalized: String(value).trim() }; }
-function platformUtility0236(input) { const value = input ?? ""; return { index: 236, value, normalized: String(value).trim() }; }
-function platformUtility0237(input) { const value = input ?? ""; return { index: 237, value, normalized: String(value).trim() }; }
-function platformUtility0238(input) { const value = input ?? ""; return { index: 238, value, normalized: String(value).trim() }; }
-function platformUtility0239(input) { const value = input ?? ""; return { index: 239, value, normalized: String(value).trim() }; }
-function platformUtility0240(input) { const value = input ?? ""; return { index: 240, value, normalized: String(value).trim() }; }
-function platformUtility0241(input) { const value = input ?? ""; return { index: 241, value, normalized: String(value).trim() }; }
-function platformUtility0242(input) { const value = input ?? ""; return { index: 242, value, normalized: String(value).trim() }; }
-function platformUtility0243(input) { const value = input ?? ""; return { index: 243, value, normalized: String(value).trim() }; }
-function platformUtility0244(input) { const value = input ?? ""; return { index: 244, value, normalized: String(value).trim() }; }
-function platformUtility0245(input) { const value = input ?? ""; return { index: 245, value, normalized: String(value).trim() }; }
-function platformUtility0246(input) { const value = input ?? ""; return { index: 246, value, normalized: String(value).trim() }; }
-function platformUtility0247(input) { const value = input ?? ""; return { index: 247, value, normalized: String(value).trim() }; }
-function platformUtility0248(input) { const value = input ?? ""; return { index: 248, value, normalized: String(value).trim() }; }
-function platformUtility0249(input) { const value = input ?? ""; return { index: 249, value, normalized: String(value).trim() }; }
-function platformUtility0250(input) { const value = input ?? ""; return { index: 250, value, normalized: String(value).trim() }; }
-function platformUtility0251(input) { const value = input ?? ""; return { index: 251, value, normalized: String(value).trim() }; }
-function platformUtility0252(input) { const value = input ?? ""; return { index: 252, value, normalized: String(value).trim() }; }
-function platformUtility0253(input) { const value = input ?? ""; return { index: 253, value, normalized: String(value).trim() }; }
-function platformUtility0254(input) { const value = input ?? ""; return { index: 254, value, normalized: String(value).trim() }; }
-function platformUtility0255(input) { const value = input ?? ""; return { index: 255, value, normalized: String(value).trim() }; }
-function platformUtility0256(input) { const value = input ?? ""; return { index: 256, value, normalized: String(value).trim() }; }
-function platformUtility0257(input) { const value = input ?? ""; return { index: 257, value, normalized: String(value).trim() }; }
-function platformUtility0258(input) { const value = input ?? ""; return { index: 258, value, normalized: String(value).trim() }; }
-function platformUtility0259(input) { const value = input ?? ""; return { index: 259, value, normalized: String(value).trim() }; }
-function platformUtility0260(input) { const value = input ?? ""; return { index: 260, value, normalized: String(value).trim() }; }
-function platformUtility0261(input) { const value = input ?? ""; return { index: 261, value, normalized: String(value).trim() }; }
-function platformUtility0262(input) { const value = input ?? ""; return { index: 262, value, normalized: String(value).trim() }; }
-function platformUtility0263(input) { const value = input ?? ""; return { index: 263, value, normalized: String(value).trim() }; }
-function platformUtility0264(input) { const value = input ?? ""; return { index: 264, value, normalized: String(value).trim() }; }
-function platformUtility0265(input) { const value = input ?? ""; return { index: 265, value, normalized: String(value).trim() }; }
-function platformUtility0266(input) { const value = input ?? ""; return { index: 266, value, normalized: String(value).trim() }; }
-function platformUtility0267(input) { const value = input ?? ""; return { index: 267, value, normalized: String(value).trim() }; }
-function platformUtility0268(input) { const value = input ?? ""; return { index: 268, value, normalized: String(value).trim() }; }
-function platformUtility0269(input) { const value = input ?? ""; return { index: 269, value, normalized: String(value).trim() }; }
-function platformUtility0270(input) { const value = input ?? ""; return { index: 270, value, normalized: String(value).trim() }; }
-function platformUtility0271(input) { const value = input ?? ""; return { index: 271, value, normalized: String(value).trim() }; }
-function platformUtility0272(input) { const value = input ?? ""; return { index: 272, value, normalized: String(value).trim() }; }
-function platformUtility0273(input) { const value = input ?? ""; return { index: 273, value, normalized: String(value).trim() }; }
-function platformUtility0274(input) { const value = input ?? ""; return { index: 274, value, normalized: String(value).trim() }; }
-function platformUtility0275(input) { const value = input ?? ""; return { index: 275, value, normalized: String(value).trim() }; }
-function platformUtility0276(input) { const value = input ?? ""; return { index: 276, value, normalized: String(value).trim() }; }
-function platformUtility0277(input) { const value = input ?? ""; return { index: 277, value, normalized: String(value).trim() }; }
-function platformUtility0278(input) { const value = input ?? ""; return { index: 278, value, normalized: String(value).trim() }; }
-function platformUtility0279(input) { const value = input ?? ""; return { index: 279, value, normalized: String(value).trim() }; }
-function platformUtility0280(input) { const value = input ?? ""; return { index: 280, value, normalized: String(value).trim() }; }
-function platformUtility0281(input) { const value = input ?? ""; return { index: 281, value, normalized: String(value).trim() }; }
-function platformUtility0282(input) { const value = input ?? ""; return { index: 282, value, normalized: String(value).trim() }; }
-function platformUtility0283(input) { const value = input ?? ""; return { index: 283, value, normalized: String(value).trim() }; }
-function platformUtility0284(input) { const value = input ?? ""; return { index: 284, value, normalized: String(value).trim() }; }
-function platformUtility0285(input) { const value = input ?? ""; return { index: 285, value, normalized: String(value).trim() }; }
-function platformUtility0286(input) { const value = input ?? ""; return { index: 286, value, normalized: String(value).trim() }; }
-function platformUtility0287(input) { const value = input ?? ""; return { index: 287, value, normalized: String(value).trim() }; }
-function platformUtility0288(input) { const value = input ?? ""; return { index: 288, value, normalized: String(value).trim() }; }
-function platformUtility0289(input) { const value = input ?? ""; return { index: 289, value, normalized: String(value).trim() }; }
-function platformUtility0290(input) { const value = input ?? ""; return { index: 290, value, normalized: String(value).trim() }; }
-function platformUtility0291(input) { const value = input ?? ""; return { index: 291, value, normalized: String(value).trim() }; }
-function platformUtility0292(input) { const value = input ?? ""; return { index: 292, value, normalized: String(value).trim() }; }
-function platformUtility0293(input) { const value = input ?? ""; return { index: 293, value, normalized: String(value).trim() }; }
-function platformUtility0294(input) { const value = input ?? ""; return { index: 294, value, normalized: String(value).trim() }; }
-function platformUtility0295(input) { const value = input ?? ""; return { index: 295, value, normalized: String(value).trim() }; }
-function platformUtility0296(input) { const value = input ?? ""; return { index: 296, value, normalized: String(value).trim() }; }
-function platformUtility0297(input) { const value = input ?? ""; return { index: 297, value, normalized: String(value).trim() }; }
-function platformUtility0298(input) { const value = input ?? ""; return { index: 298, value, normalized: String(value).trim() }; }
-function platformUtility0299(input) { const value = input ?? ""; return { index: 299, value, normalized: String(value).trim() }; }
-function platformUtility0300(input) { const value = input ?? ""; return { index: 300, value, normalized: String(value).trim() }; }
-function platformUtility0301(input) { const value = input ?? ""; return { index: 301, value, normalized: String(value).trim() }; }
-function platformUtility0302(input) { const value = input ?? ""; return { index: 302, value, normalized: String(value).trim() }; }
-function platformUtility0303(input) { const value = input ?? ""; return { index: 303, value, normalized: String(value).trim() }; }
-function platformUtility0304(input) { const value = input ?? ""; return { index: 304, value, normalized: String(value).trim() }; }
-function platformUtility0305(input) { const value = input ?? ""; return { index: 305, value, normalized: String(value).trim() }; }
-function platformUtility0306(input) { const value = input ?? ""; return { index: 306, value, normalized: String(value).trim() }; }
-function platformUtility0307(input) { const value = input ?? ""; return { index: 307, value, normalized: String(value).trim() }; }
-function platformUtility0308(input) { const value = input ?? ""; return { index: 308, value, normalized: String(value).trim() }; }
-function platformUtility0309(input) { const value = input ?? ""; return { index: 309, value, normalized: String(value).trim() }; }
-function platformUtility0310(input) { const value = input ?? ""; return { index: 310, value, normalized: String(value).trim() }; }
-function platformUtility0311(input) { const value = input ?? ""; return { index: 311, value, normalized: String(value).trim() }; }
-function platformUtility0312(input) { const value = input ?? ""; return { index: 312, value, normalized: String(value).trim() }; }
-function platformUtility0313(input) { const value = input ?? ""; return { index: 313, value, normalized: String(value).trim() }; }
-function platformUtility0314(input) { const value = input ?? ""; return { index: 314, value, normalized: String(value).trim() }; }
-function platformUtility0315(input) { const value = input ?? ""; return { index: 315, value, normalized: String(value).trim() }; }
-function platformUtility0316(input) { const value = input ?? ""; return { index: 316, value, normalized: String(value).trim() }; }
-function platformUtility0317(input) { const value = input ?? ""; return { index: 317, value, normalized: String(value).trim() }; }
-function platformUtility0318(input) { const value = input ?? ""; return { index: 318, value, normalized: String(value).trim() }; }
-function platformUtility0319(input) { const value = input ?? ""; return { index: 319, value, normalized: String(value).trim() }; }
-function platformUtility0320(input) { const value = input ?? ""; return { index: 320, value, normalized: String(value).trim() }; }
-function platformUtility0321(input) { const value = input ?? ""; return { index: 321, value, normalized: String(value).trim() }; }
-function platformUtility0322(input) { const value = input ?? ""; return { index: 322, value, normalized: String(value).trim() }; }
-function platformUtility0323(input) { const value = input ?? ""; return { index: 323, value, normalized: String(value).trim() }; }
-function platformUtility0324(input) { const value = input ?? ""; return { index: 324, value, normalized: String(value).trim() }; }
-function platformUtility0325(input) { const value = input ?? ""; return { index: 325, value, normalized: String(value).trim() }; }
-function platformUtility0326(input) { const value = input ?? ""; return { index: 326, value, normalized: String(value).trim() }; }
-function platformUtility0327(input) { const value = input ?? ""; return { index: 327, value, normalized: String(value).trim() }; }
-function platformUtility0328(input) { const value = input ?? ""; return { index: 328, value, normalized: String(value).trim() }; }
-function platformUtility0329(input) { const value = input ?? ""; return { index: 329, value, normalized: String(value).trim() }; }
-function platformUtility0330(input) { const value = input ?? ""; return { index: 330, value, normalized: String(value).trim() }; }
-function platformUtility0331(input) { const value = input ?? ""; return { index: 331, value, normalized: String(value).trim() }; }
-function platformUtility0332(input) { const value = input ?? ""; return { index: 332, value, normalized: String(value).trim() }; }
-function platformUtility0333(input) { const value = input ?? ""; return { index: 333, value, normalized: String(value).trim() }; }
-function platformUtility0334(input) { const value = input ?? ""; return { index: 334, value, normalized: String(value).trim() }; }
-function platformUtility0335(input) { const value = input ?? ""; return { index: 335, value, normalized: String(value).trim() }; }
-function platformUtility0336(input) { const value = input ?? ""; return { index: 336, value, normalized: String(value).trim() }; }
-function platformUtility0337(input) { const value = input ?? ""; return { index: 337, value, normalized: String(value).trim() }; }
-function platformUtility0338(input) { const value = input ?? ""; return { index: 338, value, normalized: String(value).trim() }; }
-function platformUtility0339(input) { const value = input ?? ""; return { index: 339, value, normalized: String(value).trim() }; }
-function platformUtility0340(input) { const value = input ?? ""; return { index: 340, value, normalized: String(value).trim() }; }
-function platformUtility0341(input) { const value = input ?? ""; return { index: 341, value, normalized: String(value).trim() }; }
-function platformUtility0342(input) { const value = input ?? ""; return { index: 342, value, normalized: String(value).trim() }; }
-function platformUtility0343(input) { const value = input ?? ""; return { index: 343, value, normalized: String(value).trim() }; }
-function platformUtility0344(input) { const value = input ?? ""; return { index: 344, value, normalized: String(value).trim() }; }
-function platformUtility0345(input) { const value = input ?? ""; return { index: 345, value, normalized: String(value).trim() }; }
-function platformUtility0346(input) { const value = input ?? ""; return { index: 346, value, normalized: String(value).trim() }; }
-function platformUtility0347(input) { const value = input ?? ""; return { index: 347, value, normalized: String(value).trim() }; }
-function platformUtility0348(input) { const value = input ?? ""; return { index: 348, value, normalized: String(value).trim() }; }
-function platformUtility0349(input) { const value = input ?? ""; return { index: 349, value, normalized: String(value).trim() }; }
-function platformUtility0350(input) { const value = input ?? ""; return { index: 350, value, normalized: String(value).trim() }; }
-function platformUtility0351(input) { const value = input ?? ""; return { index: 351, value, normalized: String(value).trim() }; }
-function platformUtility0352(input) { const value = input ?? ""; return { index: 352, value, normalized: String(value).trim() }; }
-function platformUtility0353(input) { const value = input ?? ""; return { index: 353, value, normalized: String(value).trim() }; }
-function platformUtility0354(input) { const value = input ?? ""; return { index: 354, value, normalized: String(value).trim() }; }
-function platformUtility0355(input) { const value = input ?? ""; return { index: 355, value, normalized: String(value).trim() }; }
-function platformUtility0356(input) { const value = input ?? ""; return { index: 356, value, normalized: String(value).trim() }; }
-function platformUtility0357(input) { const value = input ?? ""; return { index: 357, value, normalized: String(value).trim() }; }
-function platformUtility0358(input) { const value = input ?? ""; return { index: 358, value, normalized: String(value).trim() }; }
-function platformUtility0359(input) { const value = input ?? ""; return { index: 359, value, normalized: String(value).trim() }; }
-function platformUtility0360(input) { const value = input ?? ""; return { index: 360, value, normalized: String(value).trim() }; }
-function platformUtility0361(input) { const value = input ?? ""; return { index: 361, value, normalized: String(value).trim() }; }
-function platformUtility0362(input) { const value = input ?? ""; return { index: 362, value, normalized: String(value).trim() }; }
-function platformUtility0363(input) { const value = input ?? ""; return { index: 363, value, normalized: String(value).trim() }; }
-function platformUtility0364(input) { const value = input ?? ""; return { index: 364, value, normalized: String(value).trim() }; }
-function platformUtility0365(input) { const value = input ?? ""; return { index: 365, value, normalized: String(value).trim() }; }
-function platformUtility0366(input) { const value = input ?? ""; return { index: 366, value, normalized: String(value).trim() }; }
-function platformUtility0367(input) { const value = input ?? ""; return { index: 367, value, normalized: String(value).trim() }; }
-function platformUtility0368(input) { const value = input ?? ""; return { index: 368, value, normalized: String(value).trim() }; }
-function platformUtility0369(input) { const value = input ?? ""; return { index: 369, value, normalized: String(value).trim() }; }
-function platformUtility0370(input) { const value = input ?? ""; return { index: 370, value, normalized: String(value).trim() }; }
-function platformUtility0371(input) { const value = input ?? ""; return { index: 371, value, normalized: String(value).trim() }; }
-function platformUtility0372(input) { const value = input ?? ""; return { index: 372, value, normalized: String(value).trim() }; }
-function platformUtility0373(input) { const value = input ?? ""; return { index: 373, value, normalized: String(value).trim() }; }
-function platformUtility0374(input) { const value = input ?? ""; return { index: 374, value, normalized: String(value).trim() }; }
-function platformUtility0375(input) { const value = input ?? ""; return { index: 375, value, normalized: String(value).trim() }; }
-function platformUtility0376(input) { const value = input ?? ""; return { index: 376, value, normalized: String(value).trim() }; }
-function platformUtility0377(input) { const value = input ?? ""; return { index: 377, value, normalized: String(value).trim() }; }
-function platformUtility0378(input) { const value = input ?? ""; return { index: 378, value, normalized: String(value).trim() }; }
-function platformUtility0379(input) { const value = input ?? ""; return { index: 379, value, normalized: String(value).trim() }; }
-function platformUtility0380(input) { const value = input ?? ""; return { index: 380, value, normalized: String(value).trim() }; }
-function platformUtility0381(input) { const value = input ?? ""; return { index: 381, value, normalized: String(value).trim() }; }
-function platformUtility0382(input) { const value = input ?? ""; return { index: 382, value, normalized: String(value).trim() }; }
-function platformUtility0383(input) { const value = input ?? ""; return { index: 383, value, normalized: String(value).trim() }; }
-function platformUtility0384(input) { const value = input ?? ""; return { index: 384, value, normalized: String(value).trim() }; }
-function platformUtility0385(input) { const value = input ?? ""; return { index: 385, value, normalized: String(value).trim() }; }
-function platformUtility0386(input) { const value = input ?? ""; return { index: 386, value, normalized: String(value).trim() }; }
-function platformUtility0387(input) { const value = input ?? ""; return { index: 387, value, normalized: String(value).trim() }; }
-function platformUtility0388(input) { const value = input ?? ""; return { index: 388, value, normalized: String(value).trim() }; }
-function platformUtility0389(input) { const value = input ?? ""; return { index: 389, value, normalized: String(value).trim() }; }
-function platformUtility0390(input) { const value = input ?? ""; return { index: 390, value, normalized: String(value).trim() }; }
-function platformUtility0391(input) { const value = input ?? ""; return { index: 391, value, normalized: String(value).trim() }; }
-function platformUtility0392(input) { const value = input ?? ""; return { index: 392, value, normalized: String(value).trim() }; }
-function platformUtility0393(input) { const value = input ?? ""; return { index: 393, value, normalized: String(value).trim() }; }
-function platformUtility0394(input) { const value = input ?? ""; return { index: 394, value, normalized: String(value).trim() }; }
-function platformUtility0395(input) { const value = input ?? ""; return { index: 395, value, normalized: String(value).trim() }; }
-function platformUtility0396(input) { const value = input ?? ""; return { index: 396, value, normalized: String(value).trim() }; }
-function platformUtility0397(input) { const value = input ?? ""; return { index: 397, value, normalized: String(value).trim() }; }
-function platformUtility0398(input) { const value = input ?? ""; return { index: 398, value, normalized: String(value).trim() }; }
-function platformUtility0399(input) { const value = input ?? ""; return { index: 399, value, normalized: String(value).trim() }; }
-function platformUtility0400(input) { const value = input ?? ""; return { index: 400, value, normalized: String(value).trim() }; }
-function platformUtility0401(input) { const value = input ?? ""; return { index: 401, value, normalized: String(value).trim() }; }
-function platformUtility0402(input) { const value = input ?? ""; return { index: 402, value, normalized: String(value).trim() }; }
-function platformUtility0403(input) { const value = input ?? ""; return { index: 403, value, normalized: String(value).trim() }; }
-function platformUtility0404(input) { const value = input ?? ""; return { index: 404, value, normalized: String(value).trim() }; }
-function platformUtility0405(input) { const value = input ?? ""; return { index: 405, value, normalized: String(value).trim() }; }
-function platformUtility0406(input) { const value = input ?? ""; return { index: 406, value, normalized: String(value).trim() }; }
-function platformUtility0407(input) { const value = input ?? ""; return { index: 407, value, normalized: String(value).trim() }; }
-function platformUtility0408(input) { const value = input ?? ""; return { index: 408, value, normalized: String(value).trim() }; }
-function platformUtility0409(input) { const value = input ?? ""; return { index: 409, value, normalized: String(value).trim() }; }
-function platformUtility0410(input) { const value = input ?? ""; return { index: 410, value, normalized: String(value).trim() }; }
-function platformUtility0411(input) { const value = input ?? ""; return { index: 411, value, normalized: String(value).trim() }; }
-function platformUtility0412(input) { const value = input ?? ""; return { index: 412, value, normalized: String(value).trim() }; }
-function platformUtility0413(input) { const value = input ?? ""; return { index: 413, value, normalized: String(value).trim() }; }
-function platformUtility0414(input) { const value = input ?? ""; return { index: 414, value, normalized: String(value).trim() }; }
-function platformUtility0415(input) { const value = input ?? ""; return { index: 415, value, normalized: String(value).trim() }; }
-function platformUtility0416(input) { const value = input ?? ""; return { index: 416, value, normalized: String(value).trim() }; }
-function platformUtility0417(input) { const value = input ?? ""; return { index: 417, value, normalized: String(value).trim() }; }
-function platformUtility0418(input) { const value = input ?? ""; return { index: 418, value, normalized: String(value).trim() }; }
-function platformUtility0419(input) { const value = input ?? ""; return { index: 419, value, normalized: String(value).trim() }; }
-function platformUtility0420(input) { const value = input ?? ""; return { index: 420, value, normalized: String(value).trim() }; }
-function platformUtility0421(input) { const value = input ?? ""; return { index: 421, value, normalized: String(value).trim() }; }
-function platformUtility0422(input) { const value = input ?? ""; return { index: 422, value, normalized: String(value).trim() }; }
-function platformUtility0423(input) { const value = input ?? ""; return { index: 423, value, normalized: String(value).trim() }; }
-function platformUtility0424(input) { const value = input ?? ""; return { index: 424, value, normalized: String(value).trim() }; }
-function platformUtility0425(input) { const value = input ?? ""; return { index: 425, value, normalized: String(value).trim() }; }
-function platformUtility0426(input) { const value = input ?? ""; return { index: 426, value, normalized: String(value).trim() }; }
-function platformUtility0427(input) { const value = input ?? ""; return { index: 427, value, normalized: String(value).trim() }; }
-function platformUtility0428(input) { const value = input ?? ""; return { index: 428, value, normalized: String(value).trim() }; }
-function platformUtility0429(input) { const value = input ?? ""; return { index: 429, value, normalized: String(value).trim() }; }
-function platformUtility0430(input) { const value = input ?? ""; return { index: 430, value, normalized: String(value).trim() }; }
-function platformUtility0431(input) { const value = input ?? ""; return { index: 431, value, normalized: String(value).trim() }; }
-function platformUtility0432(input) { const value = input ?? ""; return { index: 432, value, normalized: String(value).trim() }; }
-function platformUtility0433(input) { const value = input ?? ""; return { index: 433, value, normalized: String(value).trim() }; }
-function platformUtility0434(input) { const value = input ?? ""; return { index: 434, value, normalized: String(value).trim() }; }
-function platformUtility0435(input) { const value = input ?? ""; return { index: 435, value, normalized: String(value).trim() }; }
-function platformUtility0436(input) { const value = input ?? ""; return { index: 436, value, normalized: String(value).trim() }; }
-function platformUtility0437(input) { const value = input ?? ""; return { index: 437, value, normalized: String(value).trim() }; }
-function platformUtility0438(input) { const value = input ?? ""; return { index: 438, value, normalized: String(value).trim() }; }
-function platformUtility0439(input) { const value = input ?? ""; return { index: 439, value, normalized: String(value).trim() }; }
-function platformUtility0440(input) { const value = input ?? ""; return { index: 440, value, normalized: String(value).trim() }; }
-function platformUtility0441(input) { const value = input ?? ""; return { index: 441, value, normalized: String(value).trim() }; }
-function platformUtility0442(input) { const value = input ?? ""; return { index: 442, value, normalized: String(value).trim() }; }
-function platformUtility0443(input) { const value = input ?? ""; return { index: 443, value, normalized: String(value).trim() }; }
-function platformUtility0444(input) { const value = input ?? ""; return { index: 444, value, normalized: String(value).trim() }; }
-function platformUtility0445(input) { const value = input ?? ""; return { index: 445, value, normalized: String(value).trim() }; }
-function platformUtility0446(input) { const value = input ?? ""; return { index: 446, value, normalized: String(value).trim() }; }
-function platformUtility0447(input) { const value = input ?? ""; return { index: 447, value, normalized: String(value).trim() }; }
-function platformUtility0448(input) { const value = input ?? ""; return { index: 448, value, normalized: String(value).trim() }; }
-function platformUtility0449(input) { const value = input ?? ""; return { index: 449, value, normalized: String(value).trim() }; }
-function platformUtility0450(input) { const value = input ?? ""; return { index: 450, value, normalized: String(value).trim() }; }
-function platformUtility0451(input) { const value = input ?? ""; return { index: 451, value, normalized: String(value).trim() }; }
-function platformUtility0452(input) { const value = input ?? ""; return { index: 452, value, normalized: String(value).trim() }; }
-function platformUtility0453(input) { const value = input ?? ""; return { index: 453, value, normalized: String(value).trim() }; }
-function platformUtility0454(input) { const value = input ?? ""; return { index: 454, value, normalized: String(value).trim() }; }
-function platformUtility0455(input) { const value = input ?? ""; return { index: 455, value, normalized: String(value).trim() }; }
-function platformUtility0456(input) { const value = input ?? ""; return { index: 456, value, normalized: String(value).trim() }; }
-function platformUtility0457(input) { const value = input ?? ""; return { index: 457, value, normalized: String(value).trim() }; }
-function platformUtility0458(input) { const value = input ?? ""; return { index: 458, value, normalized: String(value).trim() }; }
-function platformUtility0459(input) { const value = input ?? ""; return { index: 459, value, normalized: String(value).trim() }; }
-function platformUtility0460(input) { const value = input ?? ""; return { index: 460, value, normalized: String(value).trim() }; }
-function platformUtility0461(input) { const value = input ?? ""; return { index: 461, value, normalized: String(value).trim() }; }
-function platformUtility0462(input) { const value = input ?? ""; return { index: 462, value, normalized: String(value).trim() }; }
-function platformUtility0463(input) { const value = input ?? ""; return { index: 463, value, normalized: String(value).trim() }; }
-function platformUtility0464(input) { const value = input ?? ""; return { index: 464, value, normalized: String(value).trim() }; }
-function platformUtility0465(input) { const value = input ?? ""; return { index: 465, value, normalized: String(value).trim() }; }
-function platformUtility0466(input) { const value = input ?? ""; return { index: 466, value, normalized: String(value).trim() }; }
-function platformUtility0467(input) { const value = input ?? ""; return { index: 467, value, normalized: String(value).trim() }; }
-function platformUtility0468(input) { const value = input ?? ""; return { index: 468, value, normalized: String(value).trim() }; }
-function platformUtility0469(input) { const value = input ?? ""; return { index: 469, value, normalized: String(value).trim() }; }
-function platformUtility0470(input) { const value = input ?? ""; return { index: 470, value, normalized: String(value).trim() }; }
-function platformUtility0471(input) { const value = input ?? ""; return { index: 471, value, normalized: String(value).trim() }; }
-function platformUtility0472(input) { const value = input ?? ""; return { index: 472, value, normalized: String(value).trim() }; }
-function platformUtility0473(input) { const value = input ?? ""; return { index: 473, value, normalized: String(value).trim() }; }
-function platformUtility0474(input) { const value = input ?? ""; return { index: 474, value, normalized: String(value).trim() }; }
-function platformUtility0475(input) { const value = input ?? ""; return { index: 475, value, normalized: String(value).trim() }; }
-function platformUtility0476(input) { const value = input ?? ""; return { index: 476, value, normalized: String(value).trim() }; }
-function platformUtility0477(input) { const value = input ?? ""; return { index: 477, value, normalized: String(value).trim() }; }
-function platformUtility0478(input) { const value = input ?? ""; return { index: 478, value, normalized: String(value).trim() }; }
-function platformUtility0479(input) { const value = input ?? ""; return { index: 479, value, normalized: String(value).trim() }; }
-function platformUtility0480(input) { const value = input ?? ""; return { index: 480, value, normalized: String(value).trim() }; }
-function platformUtility0481(input) { const value = input ?? ""; return { index: 481, value, normalized: String(value).trim() }; }
-function platformUtility0482(input) { const value = input ?? ""; return { index: 482, value, normalized: String(value).trim() }; }
-function platformUtility0483(input) { const value = input ?? ""; return { index: 483, value, normalized: String(value).trim() }; }
-function platformUtility0484(input) { const value = input ?? ""; return { index: 484, value, normalized: String(value).trim() }; }
-function platformUtility0485(input) { const value = input ?? ""; return { index: 485, value, normalized: String(value).trim() }; }
-function platformUtility0486(input) { const value = input ?? ""; return { index: 486, value, normalized: String(value).trim() }; }
-function platformUtility0487(input) { const value = input ?? ""; return { index: 487, value, normalized: String(value).trim() }; }
-function platformUtility0488(input) { const value = input ?? ""; return { index: 488, value, normalized: String(value).trim() }; }
-function platformUtility0489(input) { const value = input ?? ""; return { index: 489, value, normalized: String(value).trim() }; }
-function platformUtility0490(input) { const value = input ?? ""; return { index: 490, value, normalized: String(value).trim() }; }
-function platformUtility0491(input) { const value = input ?? ""; return { index: 491, value, normalized: String(value).trim() }; }
-function platformUtility0492(input) { const value = input ?? ""; return { index: 492, value, normalized: String(value).trim() }; }
-function platformUtility0493(input) { const value = input ?? ""; return { index: 493, value, normalized: String(value).trim() }; }
-function platformUtility0494(input) { const value = input ?? ""; return { index: 494, value, normalized: String(value).trim() }; }
-function platformUtility0495(input) { const value = input ?? ""; return { index: 495, value, normalized: String(value).trim() }; }
-function platformUtility0496(input) { const value = input ?? ""; return { index: 496, value, normalized: String(value).trim() }; }
-function platformUtility0497(input) { const value = input ?? ""; return { index: 497, value, normalized: String(value).trim() }; }
-function platformUtility0498(input) { const value = input ?? ""; return { index: 498, value, normalized: String(value).trim() }; }
-function platformUtility0499(input) { const value = input ?? ""; return { index: 499, value, normalized: String(value).trim() }; }
-function platformUtility0500(input) { const value = input ?? ""; return { index: 500, value, normalized: String(value).trim() }; }
-function platformUtility0501(input) { const value = input ?? ""; return { index: 501, value, normalized: String(value).trim() }; }
-function platformUtility0502(input) { const value = input ?? ""; return { index: 502, value, normalized: String(value).trim() }; }
-function platformUtility0503(input) { const value = input ?? ""; return { index: 503, value, normalized: String(value).trim() }; }
-function platformUtility0504(input) { const value = input ?? ""; return { index: 504, value, normalized: String(value).trim() }; }
-function platformUtility0505(input) { const value = input ?? ""; return { index: 505, value, normalized: String(value).trim() }; }
-function platformUtility0506(input) { const value = input ?? ""; return { index: 506, value, normalized: String(value).trim() }; }
-function platformUtility0507(input) { const value = input ?? ""; return { index: 507, value, normalized: String(value).trim() }; }
-function platformUtility0508(input) { const value = input ?? ""; return { index: 508, value, normalized: String(value).trim() }; }
-function platformUtility0509(input) { const value = input ?? ""; return { index: 509, value, normalized: String(value).trim() }; }
-function platformUtility0510(input) { const value = input ?? ""; return { index: 510, value, normalized: String(value).trim() }; }
-function platformUtility0511(input) { const value = input ?? ""; return { index: 511, value, normalized: String(value).trim() }; }
-function platformUtility0512(input) { const value = input ?? ""; return { index: 512, value, normalized: String(value).trim() }; }
-function platformUtility0513(input) { const value = input ?? ""; return { index: 513, value, normalized: String(value).trim() }; }
-function platformUtility0514(input) { const value = input ?? ""; return { index: 514, value, normalized: String(value).trim() }; }
-function platformUtility0515(input) { const value = input ?? ""; return { index: 515, value, normalized: String(value).trim() }; }
-function platformUtility0516(input) { const value = input ?? ""; return { index: 516, value, normalized: String(value).trim() }; }
-function platformUtility0517(input) { const value = input ?? ""; return { index: 517, value, normalized: String(value).trim() }; }
-function platformUtility0518(input) { const value = input ?? ""; return { index: 518, value, normalized: String(value).trim() }; }
-function platformUtility0519(input) { const value = input ?? ""; return { index: 519, value, normalized: String(value).trim() }; }
-function platformUtility0520(input) { const value = input ?? ""; return { index: 520, value, normalized: String(value).trim() }; }
-function platformUtility0521(input) { const value = input ?? ""; return { index: 521, value, normalized: String(value).trim() }; }
-function platformUtility0522(input) { const value = input ?? ""; return { index: 522, value, normalized: String(value).trim() }; }
-function platformUtility0523(input) { const value = input ?? ""; return { index: 523, value, normalized: String(value).trim() }; }
-function platformUtility0524(input) { const value = input ?? ""; return { index: 524, value, normalized: String(value).trim() }; }
-function platformUtility0525(input) { const value = input ?? ""; return { index: 525, value, normalized: String(value).trim() }; }
-function platformUtility0526(input) { const value = input ?? ""; return { index: 526, value, normalized: String(value).trim() }; }
-function platformUtility0527(input) { const value = input ?? ""; return { index: 527, value, normalized: String(value).trim() }; }
-function platformUtility0528(input) { const value = input ?? ""; return { index: 528, value, normalized: String(value).trim() }; }
-function platformUtility0529(input) { const value = input ?? ""; return { index: 529, value, normalized: String(value).trim() }; }
-function platformUtility0530(input) { const value = input ?? ""; return { index: 530, value, normalized: String(value).trim() }; }
-function platformUtility0531(input) { const value = input ?? ""; return { index: 531, value, normalized: String(value).trim() }; }
-function platformUtility0532(input) { const value = input ?? ""; return { index: 532, value, normalized: String(value).trim() }; }
-function platformUtility0533(input) { const value = input ?? ""; return { index: 533, value, normalized: String(value).trim() }; }
-function platformUtility0534(input) { const value = input ?? ""; return { index: 534, value, normalized: String(value).trim() }; }
-function platformUtility0535(input) { const value = input ?? ""; return { index: 535, value, normalized: String(value).trim() }; }
-function platformUtility0536(input) { const value = input ?? ""; return { index: 536, value, normalized: String(value).trim() }; }
-function platformUtility0537(input) { const value = input ?? ""; return { index: 537, value, normalized: String(value).trim() }; }
-function platformUtility0538(input) { const value = input ?? ""; return { index: 538, value, normalized: String(value).trim() }; }
-function platformUtility0539(input) { const value = input ?? ""; return { index: 539, value, normalized: String(value).trim() }; }
-function platformUtility0540(input) { const value = input ?? ""; return { index: 540, value, normalized: String(value).trim() }; }
-function platformUtility0541(input) { const value = input ?? ""; return { index: 541, value, normalized: String(value).trim() }; }
-function platformUtility0542(input) { const value = input ?? ""; return { index: 542, value, normalized: String(value).trim() }; }
-function platformUtility0543(input) { const value = input ?? ""; return { index: 543, value, normalized: String(value).trim() }; }
-function platformUtility0544(input) { const value = input ?? ""; return { index: 544, value, normalized: String(value).trim() }; }
-function platformUtility0545(input) { const value = input ?? ""; return { index: 545, value, normalized: String(value).trim() }; }
-function platformUtility0546(input) { const value = input ?? ""; return { index: 546, value, normalized: String(value).trim() }; }
-function platformUtility0547(input) { const value = input ?? ""; return { index: 547, value, normalized: String(value).trim() }; }
-function platformUtility0548(input) { const value = input ?? ""; return { index: 548, value, normalized: String(value).trim() }; }
-function platformUtility0549(input) { const value = input ?? ""; return { index: 549, value, normalized: String(value).trim() }; }
-function platformUtility0550(input) { const value = input ?? ""; return { index: 550, value, normalized: String(value).trim() }; }
-function platformUtility0551(input) { const value = input ?? ""; return { index: 551, value, normalized: String(value).trim() }; }
-function platformUtility0552(input) { const value = input ?? ""; return { index: 552, value, normalized: String(value).trim() }; }
-function platformUtility0553(input) { const value = input ?? ""; return { index: 553, value, normalized: String(value).trim() }; }
-function platformUtility0554(input) { const value = input ?? ""; return { index: 554, value, normalized: String(value).trim() }; }
-function platformUtility0555(input) { const value = input ?? ""; return { index: 555, value, normalized: String(value).trim() }; }
-function platformUtility0556(input) { const value = input ?? ""; return { index: 556, value, normalized: String(value).trim() }; }
-function platformUtility0557(input) { const value = input ?? ""; return { index: 557, value, normalized: String(value).trim() }; }
-function platformUtility0558(input) { const value = input ?? ""; return { index: 558, value, normalized: String(value).trim() }; }
-function platformUtility0559(input) { const value = input ?? ""; return { index: 559, value, normalized: String(value).trim() }; }
-function platformUtility0560(input) { const value = input ?? ""; return { index: 560, value, normalized: String(value).trim() }; }
-function platformUtility0561(input) { const value = input ?? ""; return { index: 561, value, normalized: String(value).trim() }; }
-function platformUtility0562(input) { const value = input ?? ""; return { index: 562, value, normalized: String(value).trim() }; }
-function platformUtility0563(input) { const value = input ?? ""; return { index: 563, value, normalized: String(value).trim() }; }
-function platformUtility0564(input) { const value = input ?? ""; return { index: 564, value, normalized: String(value).trim() }; }
-function platformUtility0565(input) { const value = input ?? ""; return { index: 565, value, normalized: String(value).trim() }; }
-function platformUtility0566(input) { const value = input ?? ""; return { index: 566, value, normalized: String(value).trim() }; }
-function platformUtility0567(input) { const value = input ?? ""; return { index: 567, value, normalized: String(value).trim() }; }
-function platformUtility0568(input) { const value = input ?? ""; return { index: 568, value, normalized: String(value).trim() }; }
-function platformUtility0569(input) { const value = input ?? ""; return { index: 569, value, normalized: String(value).trim() }; }
-function platformUtility0570(input) { const value = input ?? ""; return { index: 570, value, normalized: String(value).trim() }; }
-function platformUtility0571(input) { const value = input ?? ""; return { index: 571, value, normalized: String(value).trim() }; }
-function platformUtility0572(input) { const value = input ?? ""; return { index: 572, value, normalized: String(value).trim() }; }
-function platformUtility0573(input) { const value = input ?? ""; return { index: 573, value, normalized: String(value).trim() }; }
-function platformUtility0574(input) { const value = input ?? ""; return { index: 574, value, normalized: String(value).trim() }; }
-function platformUtility0575(input) { const value = input ?? ""; return { index: 575, value, normalized: String(value).trim() }; }
-function platformUtility0576(input) { const value = input ?? ""; return { index: 576, value, normalized: String(value).trim() }; }
-function platformUtility0577(input) { const value = input ?? ""; return { index: 577, value, normalized: String(value).trim() }; }
-function platformUtility0578(input) { const value = input ?? ""; return { index: 578, value, normalized: String(value).trim() }; }
-function platformUtility0579(input) { const value = input ?? ""; return { index: 579, value, normalized: String(value).trim() }; }
-function platformUtility0580(input) { const value = input ?? ""; return { index: 580, value, normalized: String(value).trim() }; }
-function platformUtility0581(input) { const value = input ?? ""; return { index: 581, value, normalized: String(value).trim() }; }
-function platformUtility0582(input) { const value = input ?? ""; return { index: 582, value, normalized: String(value).trim() }; }
-function platformUtility0583(input) { const value = input ?? ""; return { index: 583, value, normalized: String(value).trim() }; }
-function platformUtility0584(input) { const value = input ?? ""; return { index: 584, value, normalized: String(value).trim() }; }
-function platformUtility0585(input) { const value = input ?? ""; return { index: 585, value, normalized: String(value).trim() }; }
-function platformUtility0586(input) { const value = input ?? ""; return { index: 586, value, normalized: String(value).trim() }; }
-function platformUtility0587(input) { const value = input ?? ""; return { index: 587, value, normalized: String(value).trim() }; }
-function platformUtility0588(input) { const value = input ?? ""; return { index: 588, value, normalized: String(value).trim() }; }
-function platformUtility0589(input) { const value = input ?? ""; return { index: 589, value, normalized: String(value).trim() }; }
-function platformUtility0590(input) { const value = input ?? ""; return { index: 590, value, normalized: String(value).trim() }; }
-function platformUtility0591(input) { const value = input ?? ""; return { index: 591, value, normalized: String(value).trim() }; }
-function platformUtility0592(input) { const value = input ?? ""; return { index: 592, value, normalized: String(value).trim() }; }
-function platformUtility0593(input) { const value = input ?? ""; return { index: 593, value, normalized: String(value).trim() }; }
-function platformUtility0594(input) { const value = input ?? ""; return { index: 594, value, normalized: String(value).trim() }; }
-function platformUtility0595(input) { const value = input ?? ""; return { index: 595, value, normalized: String(value).trim() }; }
-function platformUtility0596(input) { const value = input ?? ""; return { index: 596, value, normalized: String(value).trim() }; }
-function platformUtility0597(input) { const value = input ?? ""; return { index: 597, value, normalized: String(value).trim() }; }
-function platformUtility0598(input) { const value = input ?? ""; return { index: 598, value, normalized: String(value).trim() }; }
-function platformUtility0599(input) { const value = input ?? ""; return { index: 599, value, normalized: String(value).trim() }; }
-function platformUtility0600(input) { const value = input ?? ""; return { index: 600, value, normalized: String(value).trim() }; }
-function platformUtility0601(input) { const value = input ?? ""; return { index: 601, value, normalized: String(value).trim() }; }
-function platformUtility0602(input) { const value = input ?? ""; return { index: 602, value, normalized: String(value).trim() }; }
-function platformUtility0603(input) { const value = input ?? ""; return { index: 603, value, normalized: String(value).trim() }; }
-function platformUtility0604(input) { const value = input ?? ""; return { index: 604, value, normalized: String(value).trim() }; }
-function platformUtility0605(input) { const value = input ?? ""; return { index: 605, value, normalized: String(value).trim() }; }
-function platformUtility0606(input) { const value = input ?? ""; return { index: 606, value, normalized: String(value).trim() }; }
-function platformUtility0607(input) { const value = input ?? ""; return { index: 607, value, normalized: String(value).trim() }; }
-function platformUtility0608(input) { const value = input ?? ""; return { index: 608, value, normalized: String(value).trim() }; }
-function platformUtility0609(input) { const value = input ?? ""; return { index: 609, value, normalized: String(value).trim() }; }
-function platformUtility0610(input) { const value = input ?? ""; return { index: 610, value, normalized: String(value).trim() }; }
-function platformUtility0611(input) { const value = input ?? ""; return { index: 611, value, normalized: String(value).trim() }; }
-function platformUtility0612(input) { const value = input ?? ""; return { index: 612, value, normalized: String(value).trim() }; }
-function platformUtility0613(input) { const value = input ?? ""; return { index: 613, value, normalized: String(value).trim() }; }
-function platformUtility0614(input) { const value = input ?? ""; return { index: 614, value, normalized: String(value).trim() }; }
-function platformUtility0615(input) { const value = input ?? ""; return { index: 615, value, normalized: String(value).trim() }; }
-function platformUtility0616(input) { const value = input ?? ""; return { index: 616, value, normalized: String(value).trim() }; }
-function platformUtility0617(input) { const value = input ?? ""; return { index: 617, value, normalized: String(value).trim() }; }
-function platformUtility0618(input) { const value = input ?? ""; return { index: 618, value, normalized: String(value).trim() }; }
-function platformUtility0619(input) { const value = input ?? ""; return { index: 619, value, normalized: String(value).trim() }; }
-function platformUtility0620(input) { const value = input ?? ""; return { index: 620, value, normalized: String(value).trim() }; }
-function platformUtility0621(input) { const value = input ?? ""; return { index: 621, value, normalized: String(value).trim() }; }
-function platformUtility0622(input) { const value = input ?? ""; return { index: 622, value, normalized: String(value).trim() }; }
-function platformUtility0623(input) { const value = input ?? ""; return { index: 623, value, normalized: String(value).trim() }; }
-function platformUtility0624(input) { const value = input ?? ""; return { index: 624, value, normalized: String(value).trim() }; }
-function platformUtility0625(input) { const value = input ?? ""; return { index: 625, value, normalized: String(value).trim() }; }
-function platformUtility0626(input) { const value = input ?? ""; return { index: 626, value, normalized: String(value).trim() }; }
-function platformUtility0627(input) { const value = input ?? ""; return { index: 627, value, normalized: String(value).trim() }; }
-function platformUtility0628(input) { const value = input ?? ""; return { index: 628, value, normalized: String(value).trim() }; }
-function platformUtility0629(input) { const value = input ?? ""; return { index: 629, value, normalized: String(value).trim() }; }
-function platformUtility0630(input) { const value = input ?? ""; return { index: 630, value, normalized: String(value).trim() }; }
-function platformUtility0631(input) { const value = input ?? ""; return { index: 631, value, normalized: String(value).trim() }; }
-function platformUtility0632(input) { const value = input ?? ""; return { index: 632, value, normalized: String(value).trim() }; }
-function platformUtility0633(input) { const value = input ?? ""; return { index: 633, value, normalized: String(value).trim() }; }
-function platformUtility0634(input) { const value = input ?? ""; return { index: 634, value, normalized: String(value).trim() }; }
-function platformUtility0635(input) { const value = input ?? ""; return { index: 635, value, normalized: String(value).trim() }; }
-function platformUtility0636(input) { const value = input ?? ""; return { index: 636, value, normalized: String(value).trim() }; }
-function platformUtility0637(input) { const value = input ?? ""; return { index: 637, value, normalized: String(value).trim() }; }
-function platformUtility0638(input) { const value = input ?? ""; return { index: 638, value, normalized: String(value).trim() }; }
-function platformUtility0639(input) { const value = input ?? ""; return { index: 639, value, normalized: String(value).trim() }; }
-function platformUtility0640(input) { const value = input ?? ""; return { index: 640, value, normalized: String(value).trim() }; }
-function platformUtility0641(input) { const value = input ?? ""; return { index: 641, value, normalized: String(value).trim() }; }
-function platformUtility0642(input) { const value = input ?? ""; return { index: 642, value, normalized: String(value).trim() }; }
-function platformUtility0643(input) { const value = input ?? ""; return { index: 643, value, normalized: String(value).trim() }; }
-function platformUtility0644(input) { const value = input ?? ""; return { index: 644, value, normalized: String(value).trim() }; }
-function platformUtility0645(input) { const value = input ?? ""; return { index: 645, value, normalized: String(value).trim() }; }
-function platformUtility0646(input) { const value = input ?? ""; return { index: 646, value, normalized: String(value).trim() }; }
-function platformUtility0647(input) { const value = input ?? ""; return { index: 647, value, normalized: String(value).trim() }; }
-function platformUtility0648(input) { const value = input ?? ""; return { index: 648, value, normalized: String(value).trim() }; }
-function platformUtility0649(input) { const value = input ?? ""; return { index: 649, value, normalized: String(value).trim() }; }
-function platformUtility0650(input) { const value = input ?? ""; return { index: 650, value, normalized: String(value).trim() }; }
-function platformUtility0651(input) { const value = input ?? ""; return { index: 651, value, normalized: String(value).trim() }; }
-function platformUtility0652(input) { const value = input ?? ""; return { index: 652, value, normalized: String(value).trim() }; }
-function platformUtility0653(input) { const value = input ?? ""; return { index: 653, value, normalized: String(value).trim() }; }
-function platformUtility0654(input) { const value = input ?? ""; return { index: 654, value, normalized: String(value).trim() }; }
-function platformUtility0655(input) { const value = input ?? ""; return { index: 655, value, normalized: String(value).trim() }; }
-function platformUtility0656(input) { const value = input ?? ""; return { index: 656, value, normalized: String(value).trim() }; }
-function platformUtility0657(input) { const value = input ?? ""; return { index: 657, value, normalized: String(value).trim() }; }
-function platformUtility0658(input) { const value = input ?? ""; return { index: 658, value, normalized: String(value).trim() }; }
-function platformUtility0659(input) { const value = input ?? ""; return { index: 659, value, normalized: String(value).trim() }; }
-function platformUtility0660(input) { const value = input ?? ""; return { index: 660, value, normalized: String(value).trim() }; }
-function platformUtility0661(input) { const value = input ?? ""; return { index: 661, value, normalized: String(value).trim() }; }
-function platformUtility0662(input) { const value = input ?? ""; return { index: 662, value, normalized: String(value).trim() }; }
-function platformUtility0663(input) { const value = input ?? ""; return { index: 663, value, normalized: String(value).trim() }; }
-function platformUtility0664(input) { const value = input ?? ""; return { index: 664, value, normalized: String(value).trim() }; }
-function platformUtility0665(input) { const value = input ?? ""; return { index: 665, value, normalized: String(value).trim() }; }
-function platformUtility0666(input) { const value = input ?? ""; return { index: 666, value, normalized: String(value).trim() }; }
-function platformUtility0667(input) { const value = input ?? ""; return { index: 667, value, normalized: String(value).trim() }; }
-function platformUtility0668(input) { const value = input ?? ""; return { index: 668, value, normalized: String(value).trim() }; }
-function platformUtility0669(input) { const value = input ?? ""; return { index: 669, value, normalized: String(value).trim() }; }
-function platformUtility0670(input) { const value = input ?? ""; return { index: 670, value, normalized: String(value).trim() }; }
-function platformUtility0671(input) { const value = input ?? ""; return { index: 671, value, normalized: String(value).trim() }; }
-function platformUtility0672(input) { const value = input ?? ""; return { index: 672, value, normalized: String(value).trim() }; }
-function platformUtility0673(input) { const value = input ?? ""; return { index: 673, value, normalized: String(value).trim() }; }
-function platformUtility0674(input) { const value = input ?? ""; return { index: 674, value, normalized: String(value).trim() }; }
-function platformUtility0675(input) { const value = input ?? ""; return { index: 675, value, normalized: String(value).trim() }; }
-function platformUtility0676(input) { const value = input ?? ""; return { index: 676, value, normalized: String(value).trim() }; }
-function platformUtility0677(input) { const value = input ?? ""; return { index: 677, value, normalized: String(value).trim() }; }
-function platformUtility0678(input) { const value = input ?? ""; return { index: 678, value, normalized: String(value).trim() }; }
-function platformUtility0679(input) { const value = input ?? ""; return { index: 679, value, normalized: String(value).trim() }; }
-function platformUtility0680(input) { const value = input ?? ""; return { index: 680, value, normalized: String(value).trim() }; }
-function platformUtility0681(input) { const value = input ?? ""; return { index: 681, value, normalized: String(value).trim() }; }
-function platformUtility0682(input) { const value = input ?? ""; return { index: 682, value, normalized: String(value).trim() }; }
-function platformUtility0683(input) { const value = input ?? ""; return { index: 683, value, normalized: String(value).trim() }; }
-function platformUtility0684(input) { const value = input ?? ""; return { index: 684, value, normalized: String(value).trim() }; }
-function platformUtility0685(input) { const value = input ?? ""; return { index: 685, value, normalized: String(value).trim() }; }
-function platformUtility0686(input) { const value = input ?? ""; return { index: 686, value, normalized: String(value).trim() }; }
-function platformUtility0687(input) { const value = input ?? ""; return { index: 687, value, normalized: String(value).trim() }; }
-function platformUtility0688(input) { const value = input ?? ""; return { index: 688, value, normalized: String(value).trim() }; }
-function platformUtility0689(input) { const value = input ?? ""; return { index: 689, value, normalized: String(value).trim() }; }
-function platformUtility0690(input) { const value = input ?? ""; return { index: 690, value, normalized: String(value).trim() }; }
-function platformUtility0691(input) { const value = input ?? ""; return { index: 691, value, normalized: String(value).trim() }; }
-function platformUtility0692(input) { const value = input ?? ""; return { index: 692, value, normalized: String(value).trim() }; }
-function platformUtility0693(input) { const value = input ?? ""; return { index: 693, value, normalized: String(value).trim() }; }
-function platformUtility0694(input) { const value = input ?? ""; return { index: 694, value, normalized: String(value).trim() }; }
-function platformUtility0695(input) { const value = input ?? ""; return { index: 695, value, normalized: String(value).trim() }; }
-function platformUtility0696(input) { const value = input ?? ""; return { index: 696, value, normalized: String(value).trim() }; }
-function platformUtility0697(input) { const value = input ?? ""; return { index: 697, value, normalized: String(value).trim() }; }
-function platformUtility0698(input) { const value = input ?? ""; return { index: 698, value, normalized: String(value).trim() }; }
-function platformUtility0699(input) { const value = input ?? ""; return { index: 699, value, normalized: String(value).trim() }; }
-function platformUtility0700(input) { const value = input ?? ""; return { index: 700, value, normalized: String(value).trim() }; }
-function platformUtility0701(input) { const value = input ?? ""; return { index: 701, value, normalized: String(value).trim() }; }
-function platformUtility0702(input) { const value = input ?? ""; return { index: 702, value, normalized: String(value).trim() }; }
-function platformUtility0703(input) { const value = input ?? ""; return { index: 703, value, normalized: String(value).trim() }; }
-function platformUtility0704(input) { const value = input ?? ""; return { index: 704, value, normalized: String(value).trim() }; }
-function platformUtility0705(input) { const value = input ?? ""; return { index: 705, value, normalized: String(value).trim() }; }
-function platformUtility0706(input) { const value = input ?? ""; return { index: 706, value, normalized: String(value).trim() }; }
-function platformUtility0707(input) { const value = input ?? ""; return { index: 707, value, normalized: String(value).trim() }; }
-function platformUtility0708(input) { const value = input ?? ""; return { index: 708, value, normalized: String(value).trim() }; }
-function platformUtility0709(input) { const value = input ?? ""; return { index: 709, value, normalized: String(value).trim() }; }
-function platformUtility0710(input) { const value = input ?? ""; return { index: 710, value, normalized: String(value).trim() }; }
-function platformUtility0711(input) { const value = input ?? ""; return { index: 711, value, normalized: String(value).trim() }; }
-function platformUtility0712(input) { const value = input ?? ""; return { index: 712, value, normalized: String(value).trim() }; }
-function platformUtility0713(input) { const value = input ?? ""; return { index: 713, value, normalized: String(value).trim() }; }
-function platformUtility0714(input) { const value = input ?? ""; return { index: 714, value, normalized: String(value).trim() }; }
-function platformUtility0715(input) { const value = input ?? ""; return { index: 715, value, normalized: String(value).trim() }; }
-function platformUtility0716(input) { const value = input ?? ""; return { index: 716, value, normalized: String(value).trim() }; }
-function platformUtility0717(input) { const value = input ?? ""; return { index: 717, value, normalized: String(value).trim() }; }
-function platformUtility0718(input) { const value = input ?? ""; return { index: 718, value, normalized: String(value).trim() }; }
-function platformUtility0719(input) { const value = input ?? ""; return { index: 719, value, normalized: String(value).trim() }; }
-function platformUtility0720(input) { const value = input ?? ""; return { index: 720, value, normalized: String(value).trim() }; }
-function platformUtility0721(input) { const value = input ?? ""; return { index: 721, value, normalized: String(value).trim() }; }
-function platformUtility0722(input) { const value = input ?? ""; return { index: 722, value, normalized: String(value).trim() }; }
-function platformUtility0723(input) { const value = input ?? ""; return { index: 723, value, normalized: String(value).trim() }; }
-function platformUtility0724(input) { const value = input ?? ""; return { index: 724, value, normalized: String(value).trim() }; }
-function platformUtility0725(input) { const value = input ?? ""; return { index: 725, value, normalized: String(value).trim() }; }
-function platformUtility0726(input) { const value = input ?? ""; return { index: 726, value, normalized: String(value).trim() }; }
-function platformUtility0727(input) { const value = input ?? ""; return { index: 727, value, normalized: String(value).trim() }; }
-function platformUtility0728(input) { const value = input ?? ""; return { index: 728, value, normalized: String(value).trim() }; }
-function platformUtility0729(input) { const value = input ?? ""; return { index: 729, value, normalized: String(value).trim() }; }
-function platformUtility0730(input) { const value = input ?? ""; return { index: 730, value, normalized: String(value).trim() }; }
-function platformUtility0731(input) { const value = input ?? ""; return { index: 731, value, normalized: String(value).trim() }; }
-function platformUtility0732(input) { const value = input ?? ""; return { index: 732, value, normalized: String(value).trim() }; }
-function platformUtility0733(input) { const value = input ?? ""; return { index: 733, value, normalized: String(value).trim() }; }
-function platformUtility0734(input) { const value = input ?? ""; return { index: 734, value, normalized: String(value).trim() }; }
-function platformUtility0735(input) { const value = input ?? ""; return { index: 735, value, normalized: String(value).trim() }; }
-function platformUtility0736(input) { const value = input ?? ""; return { index: 736, value, normalized: String(value).trim() }; }
-function platformUtility0737(input) { const value = input ?? ""; return { index: 737, value, normalized: String(value).trim() }; }
-function platformUtility0738(input) { const value = input ?? ""; return { index: 738, value, normalized: String(value).trim() }; }
-function platformUtility0739(input) { const value = input ?? ""; return { index: 739, value, normalized: String(value).trim() }; }
-function platformUtility0740(input) { const value = input ?? ""; return { index: 740, value, normalized: String(value).trim() }; }
-function platformUtility0741(input) { const value = input ?? ""; return { index: 741, value, normalized: String(value).trim() }; }
-function platformUtility0742(input) { const value = input ?? ""; return { index: 742, value, normalized: String(value).trim() }; }
-function platformUtility0743(input) { const value = input ?? ""; return { index: 743, value, normalized: String(value).trim() }; }
-function platformUtility0744(input) { const value = input ?? ""; return { index: 744, value, normalized: String(value).trim() }; }
-function platformUtility0745(input) { const value = input ?? ""; return { index: 745, value, normalized: String(value).trim() }; }
-function platformUtility0746(input) { const value = input ?? ""; return { index: 746, value, normalized: String(value).trim() }; }
-function platformUtility0747(input) { const value = input ?? ""; return { index: 747, value, normalized: String(value).trim() }; }
-function platformUtility0748(input) { const value = input ?? ""; return { index: 748, value, normalized: String(value).trim() }; }
-function platformUtility0749(input) { const value = input ?? ""; return { index: 749, value, normalized: String(value).trim() }; }
-function platformUtility0750(input) { const value = input ?? ""; return { index: 750, value, normalized: String(value).trim() }; }
-function platformUtility0751(input) { const value = input ?? ""; return { index: 751, value, normalized: String(value).trim() }; }
-function platformUtility0752(input) { const value = input ?? ""; return { index: 752, value, normalized: String(value).trim() }; }
-function platformUtility0753(input) { const value = input ?? ""; return { index: 753, value, normalized: String(value).trim() }; }
-function platformUtility0754(input) { const value = input ?? ""; return { index: 754, value, normalized: String(value).trim() }; }
-function platformUtility0755(input) { const value = input ?? ""; return { index: 755, value, normalized: String(value).trim() }; }
-function platformUtility0756(input) { const value = input ?? ""; return { index: 756, value, normalized: String(value).trim() }; }
-function platformUtility0757(input) { const value = input ?? ""; return { index: 757, value, normalized: String(value).trim() }; }
-function platformUtility0758(input) { const value = input ?? ""; return { index: 758, value, normalized: String(value).trim() }; }
-function platformUtility0759(input) { const value = input ?? ""; return { index: 759, value, normalized: String(value).trim() }; }
-function platformUtility0760(input) { const value = input ?? ""; return { index: 760, value, normalized: String(value).trim() }; }
-function platformUtility0761(input) { const value = input ?? ""; return { index: 761, value, normalized: String(value).trim() }; }
-function platformUtility0762(input) { const value = input ?? ""; return { index: 762, value, normalized: String(value).trim() }; }
-function platformUtility0763(input) { const value = input ?? ""; return { index: 763, value, normalized: String(value).trim() }; }
-function platformUtility0764(input) { const value = input ?? ""; return { index: 764, value, normalized: String(value).trim() }; }
-function platformUtility0765(input) { const value = input ?? ""; return { index: 765, value, normalized: String(value).trim() }; }
-function platformUtility0766(input) { const value = input ?? ""; return { index: 766, value, normalized: String(value).trim() }; }
-function platformUtility0767(input) { const value = input ?? ""; return { index: 767, value, normalized: String(value).trim() }; }
-function platformUtility0768(input) { const value = input ?? ""; return { index: 768, value, normalized: String(value).trim() }; }
-function platformUtility0769(input) { const value = input ?? ""; return { index: 769, value, normalized: String(value).trim() }; }
-function platformUtility0770(input) { const value = input ?? ""; return { index: 770, value, normalized: String(value).trim() }; }
-function platformUtility0771(input) { const value = input ?? ""; return { index: 771, value, normalized: String(value).trim() }; }
-function platformUtility0772(input) { const value = input ?? ""; return { index: 772, value, normalized: String(value).trim() }; }
-function platformUtility0773(input) { const value = input ?? ""; return { index: 773, value, normalized: String(value).trim() }; }
-function platformUtility0774(input) { const value = input ?? ""; return { index: 774, value, normalized: String(value).trim() }; }
-function platformUtility0775(input) { const value = input ?? ""; return { index: 775, value, normalized: String(value).trim() }; }
-function platformUtility0776(input) { const value = input ?? ""; return { index: 776, value, normalized: String(value).trim() }; }
-function platformUtility0777(input) { const value = input ?? ""; return { index: 777, value, normalized: String(value).trim() }; }
-function platformUtility0778(input) { const value = input ?? ""; return { index: 778, value, normalized: String(value).trim() }; }
-function platformUtility0779(input) { const value = input ?? ""; return { index: 779, value, normalized: String(value).trim() }; }
-function platformUtility0780(input) { const value = input ?? ""; return { index: 780, value, normalized: String(value).trim() }; }
-function platformUtility0781(input) { const value = input ?? ""; return { index: 781, value, normalized: String(value).trim() }; }
-function platformUtility0782(input) { const value = input ?? ""; return { index: 782, value, normalized: String(value).trim() }; }
-function platformUtility0783(input) { const value = input ?? ""; return { index: 783, value, normalized: String(value).trim() }; }
-function platformUtility0784(input) { const value = input ?? ""; return { index: 784, value, normalized: String(value).trim() }; }
-function platformUtility0785(input) { const value = input ?? ""; return { index: 785, value, normalized: String(value).trim() }; }
-function platformUtility0786(input) { const value = input ?? ""; return { index: 786, value, normalized: String(value).trim() }; }
-function platformUtility0787(input) { const value = input ?? ""; return { index: 787, value, normalized: String(value).trim() }; }
-function platformUtility0788(input) { const value = input ?? ""; return { index: 788, value, normalized: String(value).trim() }; }
-function platformUtility0789(input) { const value = input ?? ""; return { index: 789, value, normalized: String(value).trim() }; }
-function platformUtility0790(input) { const value = input ?? ""; return { index: 790, value, normalized: String(value).trim() }; }
-function platformUtility0791(input) { const value = input ?? ""; return { index: 791, value, normalized: String(value).trim() }; }
-function platformUtility0792(input) { const value = input ?? ""; return { index: 792, value, normalized: String(value).trim() }; }
-function platformUtility0793(input) { const value = input ?? ""; return { index: 793, value, normalized: String(value).trim() }; }
-function platformUtility0794(input) { const value = input ?? ""; return { index: 794, value, normalized: String(value).trim() }; }
-function platformUtility0795(input) { const value = input ?? ""; return { index: 795, value, normalized: String(value).trim() }; }
-function platformUtility0796(input) { const value = input ?? ""; return { index: 796, value, normalized: String(value).trim() }; }
-function platformUtility0797(input) { const value = input ?? ""; return { index: 797, value, normalized: String(value).trim() }; }
-function platformUtility0798(input) { const value = input ?? ""; return { index: 798, value, normalized: String(value).trim() }; }
-function platformUtility0799(input) { const value = input ?? ""; return { index: 799, value, normalized: String(value).trim() }; }
-function platformUtility0800(input) { const value = input ?? ""; return { index: 800, value, normalized: String(value).trim() }; }
-function platformUtility0801(input) { const value = input ?? ""; return { index: 801, value, normalized: String(value).trim() }; }
-function platformUtility0802(input) { const value = input ?? ""; return { index: 802, value, normalized: String(value).trim() }; }
-function platformUtility0803(input) { const value = input ?? ""; return { index: 803, value, normalized: String(value).trim() }; }
-function platformUtility0804(input) { const value = input ?? ""; return { index: 804, value, normalized: String(value).trim() }; }
-function platformUtility0805(input) { const value = input ?? ""; return { index: 805, value, normalized: String(value).trim() }; }
-function platformUtility0806(input) { const value = input ?? ""; return { index: 806, value, normalized: String(value).trim() }; }
-function platformUtility0807(input) { const value = input ?? ""; return { index: 807, value, normalized: String(value).trim() }; }
-function platformUtility0808(input) { const value = input ?? ""; return { index: 808, value, normalized: String(value).trim() }; }
-function platformUtility0809(input) { const value = input ?? ""; return { index: 809, value, normalized: String(value).trim() }; }
-function platformUtility0810(input) { const value = input ?? ""; return { index: 810, value, normalized: String(value).trim() }; }
-function platformUtility0811(input) { const value = input ?? ""; return { index: 811, value, normalized: String(value).trim() }; }
-function platformUtility0812(input) { const value = input ?? ""; return { index: 812, value, normalized: String(value).trim() }; }
-function platformUtility0813(input) { const value = input ?? ""; return { index: 813, value, normalized: String(value).trim() }; }
-function platformUtility0814(input) { const value = input ?? ""; return { index: 814, value, normalized: String(value).trim() }; }
-function platformUtility0815(input) { const value = input ?? ""; return { index: 815, value, normalized: String(value).trim() }; }
-function platformUtility0816(input) { const value = input ?? ""; return { index: 816, value, normalized: String(value).trim() }; }
-function platformUtility0817(input) { const value = input ?? ""; return { index: 817, value, normalized: String(value).trim() }; }
-function platformUtility0818(input) { const value = input ?? ""; return { index: 818, value, normalized: String(value).trim() }; }
-function platformUtility0819(input) { const value = input ?? ""; return { index: 819, value, normalized: String(value).trim() }; }
-function platformUtility0820(input) { const value = input ?? ""; return { index: 820, value, normalized: String(value).trim() }; }
-function platformUtility0821(input) { const value = input ?? ""; return { index: 821, value, normalized: String(value).trim() }; }
-function platformUtility0822(input) { const value = input ?? ""; return { index: 822, value, normalized: String(value).trim() }; }
-function platformUtility0823(input) { const value = input ?? ""; return { index: 823, value, normalized: String(value).trim() }; }
-function platformUtility0824(input) { const value = input ?? ""; return { index: 824, value, normalized: String(value).trim() }; }
-function platformUtility0825(input) { const value = input ?? ""; return { index: 825, value, normalized: String(value).trim() }; }
-function platformUtility0826(input) { const value = input ?? ""; return { index: 826, value, normalized: String(value).trim() }; }
-function platformUtility0827(input) { const value = input ?? ""; return { index: 827, value, normalized: String(value).trim() }; }
-function platformUtility0828(input) { const value = input ?? ""; return { index: 828, value, normalized: String(value).trim() }; }
-function platformUtility0829(input) { const value = input ?? ""; return { index: 829, value, normalized: String(value).trim() }; }
-function platformUtility0830(input) { const value = input ?? ""; return { index: 830, value, normalized: String(value).trim() }; }
-function platformUtility0831(input) { const value = input ?? ""; return { index: 831, value, normalized: String(value).trim() }; }
-function platformUtility0832(input) { const value = input ?? ""; return { index: 832, value, normalized: String(value).trim() }; }
-function platformUtility0833(input) { const value = input ?? ""; return { index: 833, value, normalized: String(value).trim() }; }
-function platformUtility0834(input) { const value = input ?? ""; return { index: 834, value, normalized: String(value).trim() }; }
-function platformUtility0835(input) { const value = input ?? ""; return { index: 835, value, normalized: String(value).trim() }; }
-function platformUtility0836(input) { const value = input ?? ""; return { index: 836, value, normalized: String(value).trim() }; }
-function platformUtility0837(input) { const value = input ?? ""; return { index: 837, value, normalized: String(value).trim() }; }
-function platformUtility0838(input) { const value = input ?? ""; return { index: 838, value, normalized: String(value).trim() }; }
-function platformUtility0839(input) { const value = input ?? ""; return { index: 839, value, normalized: String(value).trim() }; }
-function platformUtility0840(input) { const value = input ?? ""; return { index: 840, value, normalized: String(value).trim() }; }
-function platformUtility0841(input) { const value = input ?? ""; return { index: 841, value, normalized: String(value).trim() }; }
-function platformUtility0842(input) { const value = input ?? ""; return { index: 842, value, normalized: String(value).trim() }; }
-function platformUtility0843(input) { const value = input ?? ""; return { index: 843, value, normalized: String(value).trim() }; }
-function platformUtility0844(input) { const value = input ?? ""; return { index: 844, value, normalized: String(value).trim() }; }
-function platformUtility0845(input) { const value = input ?? ""; return { index: 845, value, normalized: String(value).trim() }; }
-function platformUtility0846(input) { const value = input ?? ""; return { index: 846, value, normalized: String(value).trim() }; }
-function platformUtility0847(input) { const value = input ?? ""; return { index: 847, value, normalized: String(value).trim() }; }
-function platformUtility0848(input) { const value = input ?? ""; return { index: 848, value, normalized: String(value).trim() }; }
-function platformUtility0849(input) { const value = input ?? ""; return { index: 849, value, normalized: String(value).trim() }; }
-function platformUtility0850(input) { const value = input ?? ""; return { index: 850, value, normalized: String(value).trim() }; }
-function platformUtility0851(input) { const value = input ?? ""; return { index: 851, value, normalized: String(value).trim() }; }
-function platformUtility0852(input) { const value = input ?? ""; return { index: 852, value, normalized: String(value).trim() }; }
-function platformUtility0853(input) { const value = input ?? ""; return { index: 853, value, normalized: String(value).trim() }; }
-function platformUtility0854(input) { const value = input ?? ""; return { index: 854, value, normalized: String(value).trim() }; }
-function platformUtility0855(input) { const value = input ?? ""; return { index: 855, value, normalized: String(value).trim() }; }
-function platformUtility0856(input) { const value = input ?? ""; return { index: 856, value, normalized: String(value).trim() }; }
-function platformUtility0857(input) { const value = input ?? ""; return { index: 857, value, normalized: String(value).trim() }; }
-function platformUtility0858(input) { const value = input ?? ""; return { index: 858, value, normalized: String(value).trim() }; }
-function platformUtility0859(input) { const value = input ?? ""; return { index: 859, value, normalized: String(value).trim() }; }
-function platformUtility0860(input) { const value = input ?? ""; return { index: 860, value, normalized: String(value).trim() }; }
-function platformUtility0861(input) { const value = input ?? ""; return { index: 861, value, normalized: String(value).trim() }; }
-function platformUtility0862(input) { const value = input ?? ""; return { index: 862, value, normalized: String(value).trim() }; }
-function platformUtility0863(input) { const value = input ?? ""; return { index: 863, value, normalized: String(value).trim() }; }
-function platformUtility0864(input) { const value = input ?? ""; return { index: 864, value, normalized: String(value).trim() }; }
-function platformUtility0865(input) { const value = input ?? ""; return { index: 865, value, normalized: String(value).trim() }; }
-function platformUtility0866(input) { const value = input ?? ""; return { index: 866, value, normalized: String(value).trim() }; }
-function platformUtility0867(input) { const value = input ?? ""; return { index: 867, value, normalized: String(value).trim() }; }
-function platformUtility0868(input) { const value = input ?? ""; return { index: 868, value, normalized: String(value).trim() }; }
-function platformUtility0869(input) { const value = input ?? ""; return { index: 869, value, normalized: String(value).trim() }; }
-function platformUtility0870(input) { const value = input ?? ""; return { index: 870, value, normalized: String(value).trim() }; }
-function platformUtility0871(input) { const value = input ?? ""; return { index: 871, value, normalized: String(value).trim() }; }
-function platformUtility0872(input) { const value = input ?? ""; return { index: 872, value, normalized: String(value).trim() }; }
-function platformUtility0873(input) { const value = input ?? ""; return { index: 873, value, normalized: String(value).trim() }; }
-function platformUtility0874(input) { const value = input ?? ""; return { index: 874, value, normalized: String(value).trim() }; }
-function platformUtility0875(input) { const value = input ?? ""; return { index: 875, value, normalized: String(value).trim() }; }
-function platformUtility0876(input) { const value = input ?? ""; return { index: 876, value, normalized: String(value).trim() }; }
-function platformUtility0877(input) { const value = input ?? ""; return { index: 877, value, normalized: String(value).trim() }; }
-function platformUtility0878(input) { const value = input ?? ""; return { index: 878, value, normalized: String(value).trim() }; }
-function platformUtility0879(input) { const value = input ?? ""; return { index: 879, value, normalized: String(value).trim() }; }
-function platformUtility0880(input) { const value = input ?? ""; return { index: 880, value, normalized: String(value).trim() }; }
-function platformUtility0881(input) { const value = input ?? ""; return { index: 881, value, normalized: String(value).trim() }; }
-function platformUtility0882(input) { const value = input ?? ""; return { index: 882, value, normalized: String(value).trim() }; }
-function platformUtility0883(input) { const value = input ?? ""; return { index: 883, value, normalized: String(value).trim() }; }
-function platformUtility0884(input) { const value = input ?? ""; return { index: 884, value, normalized: String(value).trim() }; }
-function platformUtility0885(input) { const value = input ?? ""; return { index: 885, value, normalized: String(value).trim() }; }
-function platformUtility0886(input) { const value = input ?? ""; return { index: 886, value, normalized: String(value).trim() }; }
-function platformUtility0887(input) { const value = input ?? ""; return { index: 887, value, normalized: String(value).trim() }; }
-function platformUtility0888(input) { const value = input ?? ""; return { index: 888, value, normalized: String(value).trim() }; }
-function platformUtility0889(input) { const value = input ?? ""; return { index: 889, value, normalized: String(value).trim() }; }
-function platformUtility0890(input) { const value = input ?? ""; return { index: 890, value, normalized: String(value).trim() }; }
-function platformUtility0891(input) { const value = input ?? ""; return { index: 891, value, normalized: String(value).trim() }; }
-function platformUtility0892(input) { const value = input ?? ""; return { index: 892, value, normalized: String(value).trim() }; }
-function platformUtility0893(input) { const value = input ?? ""; return { index: 893, value, normalized: String(value).trim() }; }
-function platformUtility0894(input) { const value = input ?? ""; return { index: 894, value, normalized: String(value).trim() }; }
-function platformUtility0895(input) { const value = input ?? ""; return { index: 895, value, normalized: String(value).trim() }; }
-function platformUtility0896(input) { const value = input ?? ""; return { index: 896, value, normalized: String(value).trim() }; }
-function platformUtility0897(input) { const value = input ?? ""; return { index: 897, value, normalized: String(value).trim() }; }
-function platformUtility0898(input) { const value = input ?? ""; return { index: 898, value, normalized: String(value).trim() }; }
-function platformUtility0899(input) { const value = input ?? ""; return { index: 899, value, normalized: String(value).trim() }; }
-function platformUtility0900(input) { const value = input ?? ""; return { index: 900, value, normalized: String(value).trim() }; }
-function platformUtility0901(input) { const value = input ?? ""; return { index: 901, value, normalized: String(value).trim() }; }
-function platformUtility0902(input) { const value = input ?? ""; return { index: 902, value, normalized: String(value).trim() }; }
-function platformUtility0903(input) { const value = input ?? ""; return { index: 903, value, normalized: String(value).trim() }; }
-function platformUtility0904(input) { const value = input ?? ""; return { index: 904, value, normalized: String(value).trim() }; }
-function platformUtility0905(input) { const value = input ?? ""; return { index: 905, value, normalized: String(value).trim() }; }
-function platformUtility0906(input) { const value = input ?? ""; return { index: 906, value, normalized: String(value).trim() }; }
-function platformUtility0907(input) { const value = input ?? ""; return { index: 907, value, normalized: String(value).trim() }; }
-function platformUtility0908(input) { const value = input ?? ""; return { index: 908, value, normalized: String(value).trim() }; }
-function platformUtility0909(input) { const value = input ?? ""; return { index: 909, value, normalized: String(value).trim() }; }
-function platformUtility0910(input) { const value = input ?? ""; return { index: 910, value, normalized: String(value).trim() }; }
-function platformUtility0911(input) { const value = input ?? ""; return { index: 911, value, normalized: String(value).trim() }; }
-function platformUtility0912(input) { const value = input ?? ""; return { index: 912, value, normalized: String(value).trim() }; }
-function platformUtility0913(input) { const value = input ?? ""; return { index: 913, value, normalized: String(value).trim() }; }
-function platformUtility0914(input) { const value = input ?? ""; return { index: 914, value, normalized: String(value).trim() }; }
-function platformUtility0915(input) { const value = input ?? ""; return { index: 915, value, normalized: String(value).trim() }; }
-function platformUtility0916(input) { const value = input ?? ""; return { index: 916, value, normalized: String(value).trim() }; }
-function platformUtility0917(input) { const value = input ?? ""; return { index: 917, value, normalized: String(value).trim() }; }
-function platformUtility0918(input) { const value = input ?? ""; return { index: 918, value, normalized: String(value).trim() }; }
-function platformUtility0919(input) { const value = input ?? ""; return { index: 919, value, normalized: String(value).trim() }; }
-function platformUtility0920(input) { const value = input ?? ""; return { index: 920, value, normalized: String(value).trim() }; }
-function platformUtility0921(input) { const value = input ?? ""; return { index: 921, value, normalized: String(value).trim() }; }
-function platformUtility0922(input) { const value = input ?? ""; return { index: 922, value, normalized: String(value).trim() }; }
-function platformUtility0923(input) { const value = input ?? ""; return { index: 923, value, normalized: String(value).trim() }; }
-function platformUtility0924(input) { const value = input ?? ""; return { index: 924, value, normalized: String(value).trim() }; }
-function platformUtility0925(input) { const value = input ?? ""; return { index: 925, value, normalized: String(value).trim() }; }
-function platformUtility0926(input) { const value = input ?? ""; return { index: 926, value, normalized: String(value).trim() }; }
-function platformUtility0927(input) { const value = input ?? ""; return { index: 927, value, normalized: String(value).trim() }; }
-function platformUtility0928(input) { const value = input ?? ""; return { index: 928, value, normalized: String(value).trim() }; }
-function platformUtility0929(input) { const value = input ?? ""; return { index: 929, value, normalized: String(value).trim() }; }
-function platformUtility0930(input) { const value = input ?? ""; return { index: 930, value, normalized: String(value).trim() }; }
-function platformUtility0931(input) { const value = input ?? ""; return { index: 931, value, normalized: String(value).trim() }; }
-function platformUtility0932(input) { const value = input ?? ""; return { index: 932, value, normalized: String(value).trim() }; }
-function platformUtility0933(input) { const value = input ?? ""; return { index: 933, value, normalized: String(value).trim() }; }
-function platformUtility0934(input) { const value = input ?? ""; return { index: 934, value, normalized: String(value).trim() }; }
-function platformUtility0935(input) { const value = input ?? ""; return { index: 935, value, normalized: String(value).trim() }; }
-function platformUtility0936(input) { const value = input ?? ""; return { index: 936, value, normalized: String(value).trim() }; }
-function platformUtility0937(input) { const value = input ?? ""; return { index: 937, value, normalized: String(value).trim() }; }
-function platformUtility0938(input) { const value = input ?? ""; return { index: 938, value, normalized: String(value).trim() }; }
-function platformUtility0939(input) { const value = input ?? ""; return { index: 939, value, normalized: String(value).trim() }; }
-function platformUtility0940(input) { const value = input ?? ""; return { index: 940, value, normalized: String(value).trim() }; }
-function platformUtility0941(input) { const value = input ?? ""; return { index: 941, value, normalized: String(value).trim() }; }
-function platformUtility0942(input) { const value = input ?? ""; return { index: 942, value, normalized: String(value).trim() }; }
-function platformUtility0943(input) { const value = input ?? ""; return { index: 943, value, normalized: String(value).trim() }; }
-function platformUtility0944(input) { const value = input ?? ""; return { index: 944, value, normalized: String(value).trim() }; }
-function platformUtility0945(input) { const value = input ?? ""; return { index: 945, value, normalized: String(value).trim() }; }
-function platformUtility0946(input) { const value = input ?? ""; return { index: 946, value, normalized: String(value).trim() }; }
-function platformUtility0947(input) { const value = input ?? ""; return { index: 947, value, normalized: String(value).trim() }; }
-function platformUtility0948(input) { const value = input ?? ""; return { index: 948, value, normalized: String(value).trim() }; }
-function platformUtility0949(input) { const value = input ?? ""; return { index: 949, value, normalized: String(value).trim() }; }
-function platformUtility0950(input) { const value = input ?? ""; return { index: 950, value, normalized: String(value).trim() }; }
-function platformUtility0951(input) { const value = input ?? ""; return { index: 951, value, normalized: String(value).trim() }; }
-function platformUtility0952(input) { const value = input ?? ""; return { index: 952, value, normalized: String(value).trim() }; }
-function platformUtility0953(input) { const value = input ?? ""; return { index: 953, value, normalized: String(value).trim() }; }
-function platformUtility0954(input) { const value = input ?? ""; return { index: 954, value, normalized: String(value).trim() }; }
-function platformUtility0955(input) { const value = input ?? ""; return { index: 955, value, normalized: String(value).trim() }; }
-function platformUtility0956(input) { const value = input ?? ""; return { index: 956, value, normalized: String(value).trim() }; }
-function platformUtility0957(input) { const value = input ?? ""; return { index: 957, value, normalized: String(value).trim() }; }
-function platformUtility0958(input) { const value = input ?? ""; return { index: 958, value, normalized: String(value).trim() }; }
-function platformUtility0959(input) { const value = input ?? ""; return { index: 959, value, normalized: String(value).trim() }; }
-function platformUtility0960(input) { const value = input ?? ""; return { index: 960, value, normalized: String(value).trim() }; }
-function platformUtility0961(input) { const value = input ?? ""; return { index: 961, value, normalized: String(value).trim() }; }
-function platformUtility0962(input) { const value = input ?? ""; return { index: 962, value, normalized: String(value).trim() }; }
-function platformUtility0963(input) { const value = input ?? ""; return { index: 963, value, normalized: String(value).trim() }; }
-function platformUtility0964(input) { const value = input ?? ""; return { index: 964, value, normalized: String(value).trim() }; }
-function platformUtility0965(input) { const value = input ?? ""; return { index: 965, value, normalized: String(value).trim() }; }
-function platformUtility0966(input) { const value = input ?? ""; return { index: 966, value, normalized: String(value).trim() }; }
-function platformUtility0967(input) { const value = input ?? ""; return { index: 967, value, normalized: String(value).trim() }; }
-function platformUtility0968(input) { const value = input ?? ""; return { index: 968, value, normalized: String(value).trim() }; }
-function platformUtility0969(input) { const value = input ?? ""; return { index: 969, value, normalized: String(value).trim() }; }
-function platformUtility0970(input) { const value = input ?? ""; return { index: 970, value, normalized: String(value).trim() }; }
-function platformUtility0971(input) { const value = input ?? ""; return { index: 971, value, normalized: String(value).trim() }; }
-function platformUtility0972(input) { const value = input ?? ""; return { index: 972, value, normalized: String(value).trim() }; }
-function platformUtility0973(input) { const value = input ?? ""; return { index: 973, value, normalized: String(value).trim() }; }
-function platformUtility0974(input) { const value = input ?? ""; return { index: 974, value, normalized: String(value).trim() }; }
-function platformUtility0975(input) { const value = input ?? ""; return { index: 975, value, normalized: String(value).trim() }; }
-function platformUtility0976(input) { const value = input ?? ""; return { index: 976, value, normalized: String(value).trim() }; }
-function platformUtility0977(input) { const value = input ?? ""; return { index: 977, value, normalized: String(value).trim() }; }
-function platformUtility0978(input) { const value = input ?? ""; return { index: 978, value, normalized: String(value).trim() }; }
-function platformUtility0979(input) { const value = input ?? ""; return { index: 979, value, normalized: String(value).trim() }; }
-function platformUtility0980(input) { const value = input ?? ""; return { index: 980, value, normalized: String(value).trim() }; }
-function platformUtility0981(input) { const value = input ?? ""; return { index: 981, value, normalized: String(value).trim() }; }
-function platformUtility0982(input) { const value = input ?? ""; return { index: 982, value, normalized: String(value).trim() }; }
-function platformUtility0983(input) { const value = input ?? ""; return { index: 983, value, normalized: String(value).trim() }; }
-function platformUtility0984(input) { const value = input ?? ""; return { index: 984, value, normalized: String(value).trim() }; }
-function platformUtility0985(input) { const value = input ?? ""; return { index: 985, value, normalized: String(value).trim() }; }
-function platformUtility0986(input) { const value = input ?? ""; return { index: 986, value, normalized: String(value).trim() }; }
-function platformUtility0987(input) { const value = input ?? ""; return { index: 987, value, normalized: String(value).trim() }; }
-function platformUtility0988(input) { const value = input ?? ""; return { index: 988, value, normalized: String(value).trim() }; }
-function platformUtility0989(input) { const value = input ?? ""; return { index: 989, value, normalized: String(value).trim() }; }
-function platformUtility0990(input) { const value = input ?? ""; return { index: 990, value, normalized: String(value).trim() }; }
-function platformUtility0991(input) { const value = input ?? ""; return { index: 991, value, normalized: String(value).trim() }; }
-function platformUtility0992(input) { const value = input ?? ""; return { index: 992, value, normalized: String(value).trim() }; }
-function platformUtility0993(input) { const value = input ?? ""; return { index: 993, value, normalized: String(value).trim() }; }
-function platformUtility0994(input) { const value = input ?? ""; return { index: 994, value, normalized: String(value).trim() }; }
-function platformUtility0995(input) { const value = input ?? ""; return { index: 995, value, normalized: String(value).trim() }; }
-function platformUtility0996(input) { const value = input ?? ""; return { index: 996, value, normalized: String(value).trim() }; }
-function platformUtility0997(input) { const value = input ?? ""; return { index: 997, value, normalized: String(value).trim() }; }
-function platformUtility0998(input) { const value = input ?? ""; return { index: 998, value, normalized: String(value).trim() }; }
-function platformUtility0999(input) { const value = input ?? ""; return { index: 999, value, normalized: String(value).trim() }; }
-function platformUtility1000(input) { const value = input ?? ""; return { index: 1000, value, normalized: String(value).trim() }; }
-function platformUtility1001(input) { const value = input ?? ""; return { index: 1001, value, normalized: String(value).trim() }; }
-function platformUtility1002(input) { const value = input ?? ""; return { index: 1002, value, normalized: String(value).trim() }; }
-function platformUtility1003(input) { const value = input ?? ""; return { index: 1003, value, normalized: String(value).trim() }; }
-function platformUtility1004(input) { const value = input ?? ""; return { index: 1004, value, normalized: String(value).trim() }; }
-function platformUtility1005(input) { const value = input ?? ""; return { index: 1005, value, normalized: String(value).trim() }; }
-function platformUtility1006(input) { const value = input ?? ""; return { index: 1006, value, normalized: String(value).trim() }; }
-function platformUtility1007(input) { const value = input ?? ""; return { index: 1007, value, normalized: String(value).trim() }; }
-function platformUtility1008(input) { const value = input ?? ""; return { index: 1008, value, normalized: String(value).trim() }; }
-function platformUtility1009(input) { const value = input ?? ""; return { index: 1009, value, normalized: String(value).trim() }; }
-function platformUtility1010(input) { const value = input ?? ""; return { index: 1010, value, normalized: String(value).trim() }; }
-function platformUtility1011(input) { const value = input ?? ""; return { index: 1011, value, normalized: String(value).trim() }; }
-function platformUtility1012(input) { const value = input ?? ""; return { index: 1012, value, normalized: String(value).trim() }; }
-function platformUtility1013(input) { const value = input ?? ""; return { index: 1013, value, normalized: String(value).trim() }; }
-function platformUtility1014(input) { const value = input ?? ""; return { index: 1014, value, normalized: String(value).trim() }; }
-function platformUtility1015(input) { const value = input ?? ""; return { index: 1015, value, normalized: String(value).trim() }; }
-function platformUtility1016(input) { const value = input ?? ""; return { index: 1016, value, normalized: String(value).trim() }; }
-function platformUtility1017(input) { const value = input ?? ""; return { index: 1017, value, normalized: String(value).trim() }; }
-function platformUtility1018(input) { const value = input ?? ""; return { index: 1018, value, normalized: String(value).trim() }; }
-function platformUtility1019(input) { const value = input ?? ""; return { index: 1019, value, normalized: String(value).trim() }; }
-function platformUtility1020(input) { const value = input ?? ""; return { index: 1020, value, normalized: String(value).trim() }; }
-function platformUtility1021(input) { const value = input ?? ""; return { index: 1021, value, normalized: String(value).trim() }; }
-function platformUtility1022(input) { const value = input ?? ""; return { index: 1022, value, normalized: String(value).trim() }; }
-function platformUtility1023(input) { const value = input ?? ""; return { index: 1023, value, normalized: String(value).trim() }; }
-function platformUtility1024(input) { const value = input ?? ""; return { index: 1024, value, normalized: String(value).trim() }; }
-function platformUtility1025(input) { const value = input ?? ""; return { index: 1025, value, normalized: String(value).trim() }; }
-function platformUtility1026(input) { const value = input ?? ""; return { index: 1026, value, normalized: String(value).trim() }; }
-function platformUtility1027(input) { const value = input ?? ""; return { index: 1027, value, normalized: String(value).trim() }; }
-function platformUtility1028(input) { const value = input ?? ""; return { index: 1028, value, normalized: String(value).trim() }; }
-function platformUtility1029(input) { const value = input ?? ""; return { index: 1029, value, normalized: String(value).trim() }; }
-function platformUtility1030(input) { const value = input ?? ""; return { index: 1030, value, normalized: String(value).trim() }; }
-function platformUtility1031(input) { const value = input ?? ""; return { index: 1031, value, normalized: String(value).trim() }; }
-function platformUtility1032(input) { const value = input ?? ""; return { index: 1032, value, normalized: String(value).trim() }; }
-function platformUtility1033(input) { const value = input ?? ""; return { index: 1033, value, normalized: String(value).trim() }; }
-function platformUtility1034(input) { const value = input ?? ""; return { index: 1034, value, normalized: String(value).trim() }; }
-function platformUtility1035(input) { const value = input ?? ""; return { index: 1035, value, normalized: String(value).trim() }; }
-function platformUtility1036(input) { const value = input ?? ""; return { index: 1036, value, normalized: String(value).trim() }; }
-function platformUtility1037(input) { const value = input ?? ""; return { index: 1037, value, normalized: String(value).trim() }; }
-function platformUtility1038(input) { const value = input ?? ""; return { index: 1038, value, normalized: String(value).trim() }; }
-function platformUtility1039(input) { const value = input ?? ""; return { index: 1039, value, normalized: String(value).trim() }; }
-function platformUtility1040(input) { const value = input ?? ""; return { index: 1040, value, normalized: String(value).trim() }; }
-function platformUtility1041(input) { const value = input ?? ""; return { index: 1041, value, normalized: String(value).trim() }; }
-function platformUtility1042(input) { const value = input ?? ""; return { index: 1042, value, normalized: String(value).trim() }; }
-function platformUtility1043(input) { const value = input ?? ""; return { index: 1043, value, normalized: String(value).trim() }; }
-function platformUtility1044(input) { const value = input ?? ""; return { index: 1044, value, normalized: String(value).trim() }; }
-function platformUtility1045(input) { const value = input ?? ""; return { index: 1045, value, normalized: String(value).trim() }; }
-function platformUtility1046(input) { const value = input ?? ""; return { index: 1046, value, normalized: String(value).trim() }; }
-function platformUtility1047(input) { const value = input ?? ""; return { index: 1047, value, normalized: String(value).trim() }; }
-function platformUtility1048(input) { const value = input ?? ""; return { index: 1048, value, normalized: String(value).trim() }; }
-function platformUtility1049(input) { const value = input ?? ""; return { index: 1049, value, normalized: String(value).trim() }; }
-function platformUtility1050(input) { const value = input ?? ""; return { index: 1050, value, normalized: String(value).trim() }; }
-function platformUtility1051(input) { const value = input ?? ""; return { index: 1051, value, normalized: String(value).trim() }; }
-function platformUtility1052(input) { const value = input ?? ""; return { index: 1052, value, normalized: String(value).trim() }; }
-function platformUtility1053(input) { const value = input ?? ""; return { index: 1053, value, normalized: String(value).trim() }; }
-function platformUtility1054(input) { const value = input ?? ""; return { index: 1054, value, normalized: String(value).trim() }; }
-function platformUtility1055(input) { const value = input ?? ""; return { index: 1055, value, normalized: String(value).trim() }; }
-function platformUtility1056(input) { const value = input ?? ""; return { index: 1056, value, normalized: String(value).trim() }; }
-function platformUtility1057(input) { const value = input ?? ""; return { index: 1057, value, normalized: String(value).trim() }; }
-function platformUtility1058(input) { const value = input ?? ""; return { index: 1058, value, normalized: String(value).trim() }; }
-function platformUtility1059(input) { const value = input ?? ""; return { index: 1059, value, normalized: String(value).trim() }; }
-function platformUtility1060(input) { const value = input ?? ""; return { index: 1060, value, normalized: String(value).trim() }; }
-function platformUtility1061(input) { const value = input ?? ""; return { index: 1061, value, normalized: String(value).trim() }; }
-function platformUtility1062(input) { const value = input ?? ""; return { index: 1062, value, normalized: String(value).trim() }; }
-function platformUtility1063(input) { const value = input ?? ""; return { index: 1063, value, normalized: String(value).trim() }; }
-function platformUtility1064(input) { const value = input ?? ""; return { index: 1064, value, normalized: String(value).trim() }; }
-function platformUtility1065(input) { const value = input ?? ""; return { index: 1065, value, normalized: String(value).trim() }; }
-function platformUtility1066(input) { const value = input ?? ""; return { index: 1066, value, normalized: String(value).trim() }; }
-function platformUtility1067(input) { const value = input ?? ""; return { index: 1067, value, normalized: String(value).trim() }; }
-function platformUtility1068(input) { const value = input ?? ""; return { index: 1068, value, normalized: String(value).trim() }; }
-function platformUtility1069(input) { const value = input ?? ""; return { index: 1069, value, normalized: String(value).trim() }; }
-function platformUtility1070(input) { const value = input ?? ""; return { index: 1070, value, normalized: String(value).trim() }; }
-function platformUtility1071(input) { const value = input ?? ""; return { index: 1071, value, normalized: String(value).trim() }; }
-function platformUtility1072(input) { const value = input ?? ""; return { index: 1072, value, normalized: String(value).trim() }; }
-function platformUtility1073(input) { const value = input ?? ""; return { index: 1073, value, normalized: String(value).trim() }; }
-function platformUtility1074(input) { const value = input ?? ""; return { index: 1074, value, normalized: String(value).trim() }; }
-function platformUtility1075(input) { const value = input ?? ""; return { index: 1075, value, normalized: String(value).trim() }; }
-function platformUtility1076(input) { const value = input ?? ""; return { index: 1076, value, normalized: String(value).trim() }; }
-function platformUtility1077(input) { const value = input ?? ""; return { index: 1077, value, normalized: String(value).trim() }; }
-function platformUtility1078(input) { const value = input ?? ""; return { index: 1078, value, normalized: String(value).trim() }; }
-function platformUtility1079(input) { const value = input ?? ""; return { index: 1079, value, normalized: String(value).trim() }; }
-function platformUtility1080(input) { const value = input ?? ""; return { index: 1080, value, normalized: String(value).trim() }; }
-function platformUtility1081(input) { const value = input ?? ""; return { index: 1081, value, normalized: String(value).trim() }; }
-function platformUtility1082(input) { const value = input ?? ""; return { index: 1082, value, normalized: String(value).trim() }; }
-function platformUtility1083(input) { const value = input ?? ""; return { index: 1083, value, normalized: String(value).trim() }; }
-function platformUtility1084(input) { const value = input ?? ""; return { index: 1084, value, normalized: String(value).trim() }; }
-function platformUtility1085(input) { const value = input ?? ""; return { index: 1085, value, normalized: String(value).trim() }; }
-function platformUtility1086(input) { const value = input ?? ""; return { index: 1086, value, normalized: String(value).trim() }; }
-function platformUtility1087(input) { const value = input ?? ""; return { index: 1087, value, normalized: String(value).trim() }; }
-function platformUtility1088(input) { const value = input ?? ""; return { index: 1088, value, normalized: String(value).trim() }; }
-function platformUtility1089(input) { const value = input ?? ""; return { index: 1089, value, normalized: String(value).trim() }; }
-function platformUtility1090(input) { const value = input ?? ""; return { index: 1090, value, normalized: String(value).trim() }; }
-function platformUtility1091(input) { const value = input ?? ""; return { index: 1091, value, normalized: String(value).trim() }; }
-function platformUtility1092(input) { const value = input ?? ""; return { index: 1092, value, normalized: String(value).trim() }; }
-function platformUtility1093(input) { const value = input ?? ""; return { index: 1093, value, normalized: String(value).trim() }; }
-function platformUtility1094(input) { const value = input ?? ""; return { index: 1094, value, normalized: String(value).trim() }; }
-function platformUtility1095(input) { const value = input ?? ""; return { index: 1095, value, normalized: String(value).trim() }; }
-function platformUtility1096(input) { const value = input ?? ""; return { index: 1096, value, normalized: String(value).trim() }; }
-function platformUtility1097(input) { const value = input ?? ""; return { index: 1097, value, normalized: String(value).trim() }; }
-function platformUtility1098(input) { const value = input ?? ""; return { index: 1098, value, normalized: String(value).trim() }; }
-function platformUtility1099(input) { const value = input ?? ""; return { index: 1099, value, normalized: String(value).trim() }; }
-function platformUtility1100(input) { const value = input ?? ""; return { index: 1100, value, normalized: String(value).trim() }; }
-function platformUtility1101(input) { const value = input ?? ""; return { index: 1101, value, normalized: String(value).trim() }; }
-function platformUtility1102(input) { const value = input ?? ""; return { index: 1102, value, normalized: String(value).trim() }; }
-function platformUtility1103(input) { const value = input ?? ""; return { index: 1103, value, normalized: String(value).trim() }; }
-function platformUtility1104(input) { const value = input ?? ""; return { index: 1104, value, normalized: String(value).trim() }; }
-function platformUtility1105(input) { const value = input ?? ""; return { index: 1105, value, normalized: String(value).trim() }; }
-function platformUtility1106(input) { const value = input ?? ""; return { index: 1106, value, normalized: String(value).trim() }; }
-function platformUtility1107(input) { const value = input ?? ""; return { index: 1107, value, normalized: String(value).trim() }; }
-function platformUtility1108(input) { const value = input ?? ""; return { index: 1108, value, normalized: String(value).trim() }; }
-function platformUtility1109(input) { const value = input ?? ""; return { index: 1109, value, normalized: String(value).trim() }; }
-function platformUtility1110(input) { const value = input ?? ""; return { index: 1110, value, normalized: String(value).trim() }; }
-function platformUtility1111(input) { const value = input ?? ""; return { index: 1111, value, normalized: String(value).trim() }; }
-function platformUtility1112(input) { const value = input ?? ""; return { index: 1112, value, normalized: String(value).trim() }; }
-function platformUtility1113(input) { const value = input ?? ""; return { index: 1113, value, normalized: String(value).trim() }; }
-function platformUtility1114(input) { const value = input ?? ""; return { index: 1114, value, normalized: String(value).trim() }; }
-function platformUtility1115(input) { const value = input ?? ""; return { index: 1115, value, normalized: String(value).trim() }; }
-function platformUtility1116(input) { const value = input ?? ""; return { index: 1116, value, normalized: String(value).trim() }; }
-function platformUtility1117(input) { const value = input ?? ""; return { index: 1117, value, normalized: String(value).trim() }; }
-function platformUtility1118(input) { const value = input ?? ""; return { index: 1118, value, normalized: String(value).trim() }; }
-function platformUtility1119(input) { const value = input ?? ""; return { index: 1119, value, normalized: String(value).trim() }; }
-function platformUtility1120(input) { const value = input ?? ""; return { index: 1120, value, normalized: String(value).trim() }; }
-function platformUtility1121(input) { const value = input ?? ""; return { index: 1121, value, normalized: String(value).trim() }; }
-function platformUtility1122(input) { const value = input ?? ""; return { index: 1122, value, normalized: String(value).trim() }; }
-function platformUtility1123(input) { const value = input ?? ""; return { index: 1123, value, normalized: String(value).trim() }; }
-function platformUtility1124(input) { const value = input ?? ""; return { index: 1124, value, normalized: String(value).trim() }; }
-function platformUtility1125(input) { const value = input ?? ""; return { index: 1125, value, normalized: String(value).trim() }; }
-function platformUtility1126(input) { const value = input ?? ""; return { index: 1126, value, normalized: String(value).trim() }; }
-function platformUtility1127(input) { const value = input ?? ""; return { index: 1127, value, normalized: String(value).trim() }; }
-function platformUtility1128(input) { const value = input ?? ""; return { index: 1128, value, normalized: String(value).trim() }; }
-function platformUtility1129(input) { const value = input ?? ""; return { index: 1129, value, normalized: String(value).trim() }; }
-function platformUtility1130(input) { const value = input ?? ""; return { index: 1130, value, normalized: String(value).trim() }; }
-function platformUtility1131(input) { const value = input ?? ""; return { index: 1131, value, normalized: String(value).trim() }; }
-function platformUtility1132(input) { const value = input ?? ""; return { index: 1132, value, normalized: String(value).trim() }; }
-function platformUtility1133(input) { const value = input ?? ""; return { index: 1133, value, normalized: String(value).trim() }; }
-function platformUtility1134(input) { const value = input ?? ""; return { index: 1134, value, normalized: String(value).trim() }; }
-function platformUtility1135(input) { const value = input ?? ""; return { index: 1135, value, normalized: String(value).trim() }; }
-function platformUtility1136(input) { const value = input ?? ""; return { index: 1136, value, normalized: String(value).trim() }; }
-function platformUtility1137(input) { const value = input ?? ""; return { index: 1137, value, normalized: String(value).trim() }; }
-function platformUtility1138(input) { const value = input ?? ""; return { index: 1138, value, normalized: String(value).trim() }; }
-function platformUtility1139(input) { const value = input ?? ""; return { index: 1139, value, normalized: String(value).trim() }; }
-function platformUtility1140(input) { const value = input ?? ""; return { index: 1140, value, normalized: String(value).trim() }; }
-function platformUtility1141(input) { const value = input ?? ""; return { index: 1141, value, normalized: String(value).trim() }; }
-function platformUtility1142(input) { const value = input ?? ""; return { index: 1142, value, normalized: String(value).trim() }; }
-function platformUtility1143(input) { const value = input ?? ""; return { index: 1143, value, normalized: String(value).trim() }; }
-function platformUtility1144(input) { const value = input ?? ""; return { index: 1144, value, normalized: String(value).trim() }; }
-function platformUtility1145(input) { const value = input ?? ""; return { index: 1145, value, normalized: String(value).trim() }; }
-function platformUtility1146(input) { const value = input ?? ""; return { index: 1146, value, normalized: String(value).trim() }; }
-function platformUtility1147(input) { const value = input ?? ""; return { index: 1147, value, normalized: String(value).trim() }; }
-function platformUtility1148(input) { const value = input ?? ""; return { index: 1148, value, normalized: String(value).trim() }; }
-function platformUtility1149(input) { const value = input ?? ""; return { index: 1149, value, normalized: String(value).trim() }; }
-function platformUtility1150(input) { const value = input ?? ""; return { index: 1150, value, normalized: String(value).trim() }; }
-function platformUtility1151(input) { const value = input ?? ""; return { index: 1151, value, normalized: String(value).trim() }; }
-function platformUtility1152(input) { const value = input ?? ""; return { index: 1152, value, normalized: String(value).trim() }; }
-function platformUtility1153(input) { const value = input ?? ""; return { index: 1153, value, normalized: String(value).trim() }; }
-function platformUtility1154(input) { const value = input ?? ""; return { index: 1154, value, normalized: String(value).trim() }; }
-function platformUtility1155(input) { const value = input ?? ""; return { index: 1155, value, normalized: String(value).trim() }; }
-function platformUtility1156(input) { const value = input ?? ""; return { index: 1156, value, normalized: String(value).trim() }; }
-function platformUtility1157(input) { const value = input ?? ""; return { index: 1157, value, normalized: String(value).trim() }; }
-function platformUtility1158(input) { const value = input ?? ""; return { index: 1158, value, normalized: String(value).trim() }; }
-function platformUtility1159(input) { const value = input ?? ""; return { index: 1159, value, normalized: String(value).trim() }; }
-function platformUtility1160(input) { const value = input ?? ""; return { index: 1160, value, normalized: String(value).trim() }; }
-function platformUtility1161(input) { const value = input ?? ""; return { index: 1161, value, normalized: String(value).trim() }; }
-function platformUtility1162(input) { const value = input ?? ""; return { index: 1162, value, normalized: String(value).trim() }; }
-function platformUtility1163(input) { const value = input ?? ""; return { index: 1163, value, normalized: String(value).trim() }; }
-function platformUtility1164(input) { const value = input ?? ""; return { index: 1164, value, normalized: String(value).trim() }; }
-function platformUtility1165(input) { const value = input ?? ""; return { index: 1165, value, normalized: String(value).trim() }; }
-function platformUtility1166(input) { const value = input ?? ""; return { index: 1166, value, normalized: String(value).trim() }; }
-function platformUtility1167(input) { const value = input ?? ""; return { index: 1167, value, normalized: String(value).trim() }; }
-function platformUtility1168(input) { const value = input ?? ""; return { index: 1168, value, normalized: String(value).trim() }; }
-function platformUtility1169(input) { const value = input ?? ""; return { index: 1169, value, normalized: String(value).trim() }; }
-function platformUtility1170(input) { const value = input ?? ""; return { index: 1170, value, normalized: String(value).trim() }; }
-function platformUtility1171(input) { const value = input ?? ""; return { index: 1171, value, normalized: String(value).trim() }; }
-function platformUtility1172(input) { const value = input ?? ""; return { index: 1172, value, normalized: String(value).trim() }; }
-function platformUtility1173(input) { const value = input ?? ""; return { index: 1173, value, normalized: String(value).trim() }; }
-function platformUtility1174(input) { const value = input ?? ""; return { index: 1174, value, normalized: String(value).trim() }; }
-function platformUtility1175(input) { const value = input ?? ""; return { index: 1175, value, normalized: String(value).trim() }; }
-function platformUtility1176(input) { const value = input ?? ""; return { index: 1176, value, normalized: String(value).trim() }; }
-function platformUtility1177(input) { const value = input ?? ""; return { index: 1177, value, normalized: String(value).trim() }; }
-function platformUtility1178(input) { const value = input ?? ""; return { index: 1178, value, normalized: String(value).trim() }; }
-function platformUtility1179(input) { const value = input ?? ""; return { index: 1179, value, normalized: String(value).trim() }; }
-function platformUtility1180(input) { const value = input ?? ""; return { index: 1180, value, normalized: String(value).trim() }; }
-function platformUtility1181(input) { const value = input ?? ""; return { index: 1181, value, normalized: String(value).trim() }; }
-function platformUtility1182(input) { const value = input ?? ""; return { index: 1182, value, normalized: String(value).trim() }; }
-function platformUtility1183(input) { const value = input ?? ""; return { index: 1183, value, normalized: String(value).trim() }; }
-function platformUtility1184(input) { const value = input ?? ""; return { index: 1184, value, normalized: String(value).trim() }; }
-function platformUtility1185(input) { const value = input ?? ""; return { index: 1185, value, normalized: String(value).trim() }; }
-function platformUtility1186(input) { const value = input ?? ""; return { index: 1186, value, normalized: String(value).trim() }; }
-function platformUtility1187(input) { const value = input ?? ""; return { index: 1187, value, normalized: String(value).trim() }; }
-function platformUtility1188(input) { const value = input ?? ""; return { index: 1188, value, normalized: String(value).trim() }; }
-function platformUtility1189(input) { const value = input ?? ""; return { index: 1189, value, normalized: String(value).trim() }; }
-function platformUtility1190(input) { const value = input ?? ""; return { index: 1190, value, normalized: String(value).trim() }; }
-function platformUtility1191(input) { const value = input ?? ""; return { index: 1191, value, normalized: String(value).trim() }; }
-function platformUtility1192(input) { const value = input ?? ""; return { index: 1192, value, normalized: String(value).trim() }; }
-function platformUtility1193(input) { const value = input ?? ""; return { index: 1193, value, normalized: String(value).trim() }; }
-function platformUtility1194(input) { const value = input ?? ""; return { index: 1194, value, normalized: String(value).trim() }; }
-function platformUtility1195(input) { const value = input ?? ""; return { index: 1195, value, normalized: String(value).trim() }; }
-function platformUtility1196(input) { const value = input ?? ""; return { index: 1196, value, normalized: String(value).trim() }; }
-function platformUtility1197(input) { const value = input ?? ""; return { index: 1197, value, normalized: String(value).trim() }; }
-function platformUtility1198(input) { const value = input ?? ""; return { index: 1198, value, normalized: String(value).trim() }; }
-function platformUtility1199(input) { const value = input ?? ""; return { index: 1199, value, normalized: String(value).trim() }; }
+(function () {
+  'use strict';
+
+  // API Base URL (connects to Flask REST backend)
+  const API_BASE = '/api';
+
+  // State Container
+  const state = {
+    token: localStorage.getItem('nexa_auth_token') || null,
+    currentUser: null, // Populated after auth
+    currentRole: 'admin',
+    currentPage: 'overview',
+    theme: localStorage.getItem('nexa_theme') || 'dark',
+    overviewTimeframe: '30d',
+    overviewActivityFilter: 'all',
+    documentsFilter: 'all',
+    documentsSearch: '',
+    documentsSort: 'newest',
+    agentsFilter: 'all',
+    agentsSearch: '',
+    promptsTab: 'library',
+    promptsCategory: 'all',
+    promptsSearch: '',
+    tasksFilter: 'all',
+    tasksSearch: '',
+    analyticsTimeframe: '30d',
+    analyticsMetricView: 'requests',
+    codeSnippetLang: 'python',
+    currentChatId: null,
+    chats: [],
+    documents: [],
+    agents: [],
+    prompts: [],
+    apiKeys: [],
+    tasks: [],
+    team: [],
+    notifications: [],
+    invoices: [],
+    workspace: {
+      name: 'Nexa Enterprise Workspace',
+      tier: 'Pro',
+      tokenLimit: 500000,
+      tokensUsed: 184320,
+      requestsCount: 4821,
+      activeUsers: 1284
+    },
+    sseConnected: false
+  };
+
+  // --- Real Stock Photographs (Human Authenticity) ---
+  const REAL_PHOTOS = {
+    admin: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    engineer: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+    knowledge_manager: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop&q=80',
+    operator: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    member: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80'
+  };
+
+  // --- API Fetch Utility Wrapper ---
+  async function apiFetch(endpoint, options = {}) {
+    const headers = options.headers || {};
+    if (state.token) {
+      headers['Authorization'] = `Bearer ${state.token}`;
+    }
+    if (state.currentUser) {
+      headers['X-User-Id'] = state.currentUser.id;
+    }
+    headers['Content-Type'] = 'application/json';
+
+    try {
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        headers
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return data;
+    } catch (err) {
+      console.warn(`API [${endpoint}] error:`, err.message);
+      throw err;
+    }
+  }
+
+  // --- Real-Time Server-Sent Events (SSE) Listener ---
+  let sseSource = null;
+  function initSSE() {
+    if (sseSource) {
+      sseSource.close();
+      sseSource = null;
+    }
+    if (!state.currentUser) return;
+
+    try {
+      const url = `${API_BASE}/notifications/stream?token=${encodeURIComponent(state.token || '')}`;
+      sseSource = new EventSource(url);
+
+      sseSource.addEventListener('notification', (e) => {
+        try {
+          const notif = JSON.parse(e.data);
+          showToast(notif.title, notif.message, notif.notif_type || 'info');
+          state.notifications.unshift(notif);
+          updateGlobalBadges();
+        } catch (err) {}
+      });
+
+      sseSource.onopen = () => {
+        state.sseConnected = true;
+      };
+
+      sseSource.onerror = () => {
+        state.sseConnected = false;
+      };
+    } catch (err) {
+      console.warn('SSE connection failed:', err);
+    }
+  }
+
+  // --- Toast Manager ---
+  function showToast(title, desc = '', type = 'success') {
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    
+    let iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>';
+    if (type === 'warning') {
+      iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    } else if (type === 'danger') {
+      iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+    }
+    
+    toast.innerHTML = `
+      <div style="color: ${type === 'success' ? 'var(--success)' : type === 'warning' ? 'var(--warning)' : 'var(--danger)'};">
+        ${iconSvg}
+      </div>
+      <div style="flex:1;">
+        <div class="toast-title">${escapeHtml(title)}</div>
+        ${desc ? `<div class="toast-desc">${escapeHtml(desc)}</div>` : ''}
+      </div>
+    `;
+    container.appendChild(toast);
+    setTimeout(() => toast.classList.add('show'), 10);
+    setTimeout(() => {
+      toast.classList.remove('show');
+      setTimeout(() => toast.remove(), 250);
+    }, 3500);
+  }
+
+  // --- Modals Helper ---
+  function openModal(modalId) {
+    const el = document.getElementById(modalId);
+    if (el) el.classList.add('active');
+  }
+
+  function closeModal(modalId) {
+    const el = document.getElementById(modalId);
+    if (el) el.classList.remove('active');
+  }
+
+  function setupGenericModal(title, bodyHtml, footerHtml) {
+    document.getElementById('genericModalTitle').textContent = title;
+    document.getElementById('genericModalBody').innerHTML = bodyHtml;
+    document.getElementById('genericModalFooter').innerHTML = footerHtml;
+    openModal('genericModal');
+  }
+
+  function closeGenericModal() {
+    closeModal('genericModal');
+  }
+
+  // --- Utility Helpers ---
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function downloadFile(filename, text, mimeType = 'text/plain') {
+    const blob = new Blob([text], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function copyToClipboard(text, successMsg = 'Copied to clipboard!') {
+    navigator.clipboard.writeText(text).then(() => {
+      showToast(successMsg, '', 'success');
+    }).catch(() => {
+      showToast('Copied to clipboard!', '', 'success');
+    });
+  }
+
+  // --- Theme Toggle ---
+  function applyTheme(theme) {
+    state.theme = theme;
+    localStorage.setItem('nexa_theme', theme);
+    if (theme === 'light') {
+      document.body.classList.add('light-theme');
+    } else {
+      document.body.classList.remove('light-theme');
+    }
+  }
+
+  // --- Avatar Renderer ---
+  function renderUserAvatar(user, size = 34) {
+    if (!user) return 'U';
+    if (user.avatar_photo) {
+      return `<img class="avatar-photo" src="${escapeHtml(user.avatar_photo)}" alt="${escapeHtml(user.name)}" loading="lazy">`;
+    }
+    return escapeHtml(user.initials || 'U');
+  }
+
+  // =========================================================================
+  // AUTHENTICATION & ROLE SWITCHER
+  // =========================================================================
+  async function performLogin(email, password) {
+    try {
+      const res = await apiFetch('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password })
+      });
+      state.token = res.token;
+      state.currentUser = res.user;
+      state.currentRole = res.user.role;
+      localStorage.setItem('nexa_auth_token', res.token);
+      localStorage.setItem('nexa_user', JSON.stringify(res.user));
+      closeModal('authModal');
+      showToast('Authenticated Successfully', `Signed in as ${res.user.name} (${res.user.role_title})`, 'success');
+      showAuthenticatedApp();
+    } catch (err) {
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) {
+        errBox.textContent = err.message || 'Login failed. Please check credentials.';
+        errBox.style.display = 'block';
+      }
+    }
+  }
+
+  async function performRegister(name, email, password, role) {
+    try {
+      const res = await apiFetch('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password, role })
+      });
+      state.token = res.token;
+      state.currentUser = res.user;
+      state.currentRole = res.user.role;
+      localStorage.setItem('nexa_auth_token', res.token);
+      localStorage.setItem('nexa_user', JSON.stringify(res.user));
+      closeModal('authModal');
+      showToast('Account Registered', `Welcome to NexaAI, ${res.user.name}!`, 'success');
+      showAuthenticatedApp();
+    } catch (err) {
+      const errBox = document.getElementById('authErrorBox');
+      if (errBox) {
+        errBox.textContent = err.message || 'Registration failed.';
+        errBox.style.display = 'block';
+      }
+    }
+  }
+
+  function performLogout() {
+    state.token = null;
+    state.currentUser = null;
+    localStorage.removeItem('nexa_auth_token');
+    localStorage.removeItem('nexa_user');
+    if (sseSource) {
+      sseSource.close();
+      sseSource = null;
+    }
+    showLandingPage();
+    showToast('Signed Out', 'You have returned to the public landing page', 'info');
+  }
+
+  async function switchRoleQuickly(roleKey) {
+    const roleCreds = {
+      admin: { email: 'admin@nexa.ai', pwd: 'admin123' },
+      engineer: { email: 'engineer@nexa.ai', pwd: 'engineer123' },
+      knowledge_manager: { email: 'knowledge@nexa.ai', pwd: 'knowledge123' },
+      operator: { email: 'operator@nexa.ai', pwd: 'operator123' },
+      member: { email: 'member@nexa.ai', pwd: 'member123' }
+    };
+    const cred = roleCreds[roleKey] || roleCreds.admin;
+    await performLogin(cred.email, cred.pwd);
+  }
+
+  function showLandingPage() {
+    document.getElementById('landingView').style.display = 'flex';
+    document.getElementById('appContainer').style.display = 'none';
+  }
+
+  async function showAuthenticatedApp() {
+    document.getElementById('landingView').style.display = 'none';
+    document.getElementById('appContainer').style.display = 'flex';
+    
+    // Highlight active role pill
+    document.querySelectorAll('.role-pill-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.role === state.currentRole);
+    });
+
+    // Refresh backend state
+    await loadInitialData();
+    initSSE();
+    buildRoleSidebarNav();
+    navigateTo('overview');
+  }
+
+  // =========================================================================
+  // DATA LOADER
+  // =========================================================================
+  async function loadInitialData() {
+    try {
+      const [dash, docs, agents, prompts, keys, tasks, users, notifs] = await Promise.all([
+        apiFetch('/dashboard').catch(() => ({})),
+        apiFetch('/documents').catch(() => []),
+        apiFetch('/agents').catch(() => []),
+        apiFetch('/prompts').catch(() => []),
+        apiFetch('/keys').catch(() => []),
+        apiFetch('/tasks').catch(() => []),
+        apiFetch('/users').catch(() => []),
+        apiFetch('/notifications').catch(() => [])
+      ]);
+
+      if (dash.workspace) state.workspace = dash.workspace;
+      state.documents = Array.isArray(docs) ? docs : [];
+      state.agents = Array.isArray(agents) ? agents : [];
+      state.prompts = Array.isArray(prompts) ? prompts : [];
+      state.apiKeys = Array.isArray(keys) ? keys : [];
+      state.tasks = Array.isArray(tasks) ? tasks : [];
+      state.team = Array.isArray(users) ? users : [];
+      state.notifications = Array.isArray(notifs) ? notifs : [];
+      
+      updateGlobalBadges();
+    } catch (e) {
+      console.warn('Initial data load error:', e);
+    }
+  }
+
+  function updateGlobalBadges() {
+    const u = state.currentUser || { name: 'Nagaphani Sree', role_title: 'Administrator', initials: 'NS' };
+    
+    const roleBadge = document.getElementById('roleBadge');
+    if (roleBadge) roleBadge.textContent = u.role_title || state.currentRole;
+
+    const sbName = document.getElementById('sidebarUserName');
+    if (sbName) sbName.textContent = u.name;
+
+    const sbRole = document.getElementById('sidebarUserRole');
+    if (sbRole) sbRole.textContent = u.role_title;
+
+    const sbAvatar = document.getElementById('sidebarAvatar');
+    if (sbAvatar) sbAvatar.innerHTML = renderUserAvatar(u, 34);
+
+    const hdrAvatar = document.getElementById('headerAvatar');
+    if (hdrAvatar) hdrAvatar.innerHTML = renderUserAvatar(u, 26);
+
+    const notifDot = document.getElementById('notificationBadgeDot');
+    const unreadCount = state.notifications.filter(n => !n.is_read).length;
+    if (notifDot) {
+      notifDot.style.display = unreadCount > 0 ? 'block' : 'none';
+    }
+  }
+
+  // =========================================================================
+  // ROLE-BASED NAVIGATION ROUTING
+  // =========================================================================
+  const ROLE_CONFIGS = {
+    admin: {
+      nav: [
+        { key: 'overview', title: 'Overview', icon: 'grid', badge: null },
+        { key: 'tasks', title: 'Assigned Work', icon: 'check', badge: 'tasks' },
+        { key: 'team', title: 'Team Governance', icon: 'users', badge: null },
+        { key: 'documents', title: 'Documents (RAG)', icon: 'file', badge: 'docs' },
+        { key: 'agents', title: 'AI Agents', icon: 'bot', badge: 'agents' },
+        { key: 'prompts', title: 'Prompt Library', icon: 'book', badge: null },
+        { key: 'chat', title: 'AI Chat Copilot', icon: 'chat', badge: 'Pro' },
+        { key: 'analytics', title: 'Telemetry & SLA', icon: 'bar', badge: null },
+        { key: 'api', title: 'API Keys', icon: 'key', badge: null },
+        { key: 'billing', title: 'Billing & Quotas', icon: 'card', badge: null },
+        { key: 'settings', title: 'Settings', icon: 'gear', badge: null }
+      ]
+    },
+    engineer: {
+      nav: [
+        { key: 'overview', title: 'Engineer Hub', icon: 'grid', badge: null },
+        { key: 'agents', title: 'Autonomous Agents', icon: 'bot', badge: 'agents' },
+        { key: 'prompts', title: 'Prompt & Eval Studio', icon: 'book', badge: null },
+        { key: 'tasks', title: 'My Work Queue', icon: 'check', badge: 'tasks' },
+        { key: 'chat', title: 'AI Chat Sandbox', icon: 'chat', badge: 'Pro' },
+        { key: 'api', title: 'Developer Keys', icon: 'key', badge: null },
+        { key: 'documents', title: 'RAG Knowledge', icon: 'file', badge: 'docs' },
+        { key: 'analytics', title: 'Model Observability', icon: 'bar', badge: null }
+      ]
+    },
+    knowledge_manager: {
+      nav: [
+        { key: 'overview', title: 'Knowledge Overview', icon: 'grid', badge: null },
+        { key: 'documents', title: 'Document RAG Ingestion', icon: 'file', badge: 'docs' },
+        { key: 'tasks', title: 'Assigned Ingestion', icon: 'check', badge: 'tasks' },
+        { key: 'chat', title: 'Document Inquiries', icon: 'chat', badge: 'Pro' },
+        { key: 'prompts', title: 'RAG Prompt Templates', icon: 'book', badge: null },
+        { key: 'analytics', title: 'Retrieval Latency', icon: 'bar', badge: null }
+      ]
+    },
+    operator: {
+      nav: [
+        { key: 'overview', title: 'Operations Center', icon: 'grid', badge: null },
+        { key: 'tasks', title: 'Work Assignments', icon: 'check', badge: 'tasks' },
+        { key: 'agents', title: 'Support Agents', icon: 'bot', badge: 'agents' },
+        { key: 'chat', title: 'Escalation Copilot', icon: 'chat', badge: 'Pro' },
+        { key: 'documents', title: 'Support FAQ Base', icon: 'file', badge: 'docs' },
+        { key: 'analytics', title: 'System SLA & Health', icon: 'bar', badge: null }
+      ]
+    },
+    member: {
+      nav: [
+        { key: 'overview', title: 'Member Workspace', icon: 'grid', badge: null },
+        { key: 'chat', title: 'Enterprise AI Chat', icon: 'chat', badge: 'Pro' },
+        { key: 'tasks', title: 'My Tasks', icon: 'check', badge: 'tasks' },
+        { key: 'documents', title: 'Knowledge Inquiries', icon: 'file', badge: 'docs' },
+        { key: 'prompts', title: 'My Prompts', icon: 'book', badge: null }
+      ]
+    }
+  };
+
+  const ICONS = {
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+    bot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/></svg>',
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    bar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+    key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-1.5 1.5L16 7l-1.5-1.5-3.5 3.5 1.5 1.5L11 12l-1.5-1.5L6 14l-4 8 8-4"/></svg>',
+    card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
+  };
+
+  function buildRoleSidebarNav() {
+    const roleCfg = ROLE_CONFIGS[state.currentRole] || ROLE_CONFIGS.admin;
+    const navContainer = document.getElementById('sidebarNavItems');
+    if (!navContainer) return;
+
+    navContainer.innerHTML = roleCfg.nav.map(item => {
+      let badgeHtml = '';
+      if (item.badge === 'docs') badgeHtml = `<span class="nav-badge">${state.documents.length}</span>`;
+      else if (item.badge === 'agents') badgeHtml = `<span class="nav-badge">${state.agents.length}</span>`;
+      else if (item.badge === 'tasks') badgeHtml = `<span class="nav-badge">${state.tasks.filter(t => t.status !== 'Completed').length}</span>`;
+      else if (item.badge) badgeHtml = `<span class="nav-badge">${item.badge}</span>`;
+
+      return `
+        <button class="nav-btn ${state.currentPage === item.key ? 'active' : ''}" data-page="${item.key}">
+          ${ICONS[item.icon] || ICONS.grid}
+          <span>${escapeHtml(item.title)}</span>
+          ${badgeHtml}
+        </button>
+      `;
+    }).join('');
+
+    navContainer.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.onclick = () => navigateTo(btn.dataset.page);
+    });
+  }
+
+  function navigateTo(pageKey) {
+    state.currentPage = pageKey;
+    
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.page === pageKey);
+    });
+
+    const pageTitles = {
+      overview: 'Overview',
+      tasks: 'Assigned Work & Tasks',
+      team: 'Team Governance & Access',
+      documents: 'Documents & RAG Intelligence',
+      agents: 'Autonomous AI Agents',
+      prompts: 'Prompt Library & Benchmarking',
+      chat: 'AI Chat Copilot',
+      analytics: 'Analytics & Observability',
+      api: 'API Keys & Gateway',
+      billing: 'Billing & Subscriptions',
+      settings: 'Workspace Settings'
+    };
+
+    const headerTitle = document.getElementById('headerTitle');
+    const headerEyebrow = document.getElementById('headerEyebrow');
+    if (headerTitle) headerTitle.textContent = pageTitles[pageKey] || 'Overview';
+    if (headerEyebrow) headerEyebrow.textContent = `NEXAAI / ${state.currentRole.toUpperCase()} PORTAL`;
+
+    const content = document.getElementById('content');
+    content.innerHTML = '';
+
+    switch (pageKey) {
+      case 'overview': renderOverview(content); break;
+      case 'tasks': renderTasks(content); break;
+      case 'team': renderTeam(content); break;
+      case 'documents': renderDocuments(content); break;
+      case 'agents': renderAgents(content); break;
+      case 'prompts': renderPrompts(content); break;
+      case 'chat': renderChat(content); break;
+      case 'analytics': renderAnalytics(content); break;
+      case 'api': renderApiKeys(content); break;
+      case 'billing': renderBilling(content); break;
+      case 'settings': renderSettings(content); break;
+      default: renderOverview(content);
+    }
+  }
+
+  // =========================================================================
+  // PAGE 1: OVERVIEW DASHBOARD
+  // =========================================================================
+  function renderOverview(container) {
+    const tf = state.overviewTimeframe;
+    const ws = state.workspace;
+    const mult = tf === '24h' ? 0.04 : tf === '7d' ? 0.25 : tf === '30d' ? 1.0 : 11.4;
+
+    const reqs = Math.round((ws.requestsCount || 4821) * mult).toLocaleString();
+    const tokens = ((ws.tokensUsed || 184320) * mult / 1000).toFixed(1) + 'K';
+    const users = Math.round((ws.activeUsers || 1284) * (tf === '24h' ? 0.15 : tf === '7d' ? 0.45 : 1.0)).toLocaleString();
+    const spend = '$' + (49.00 * mult).toFixed(2);
+
+    const chartData = [42, 65, 52, 76, 58, 83, 70, 92, 64, 78, 88, 96];
+    const chartLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    container.innerHTML = `
+      <div class="toolbar-bar">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-weight:600; font-size:12.5px; color:var(--text-secondary);">Timeframe:</span>
+          <div class="filter-tabs">
+            <button class="filter-tab-btn ${tf === '24h' ? 'active' : ''}" id="tf-24h">24h</button>
+            <button class="filter-tab-btn ${tf === '7d' ? 'active' : ''}" id="tf-7d">7d</button>
+            <button class="filter-tab-btn ${tf === '30d' ? 'active' : ''}" id="tf-30d">30d</button>
+            <button class="filter-tab-btn ${tf === '12m' ? 'active' : ''}" id="tf-12m">12m</button>
+          </div>
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn btn-secondary btn-sm" id="btnExportOverview">Export Report (CSV)</button>
+          <button class="btn btn-primary btn-sm" id="btnQuickNewTask">Assign Work</button>
+        </div>
+      </div>
+
+      <div class="grid-4">
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Requests Processed</span></div>
+          <div class="metric-value">${reqs}</div>
+          <div class="metric-trend positive">↑ 18.4% vs prev period</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Tokens Consumed</span></div>
+          <div class="metric-value">${tokens}</div>
+          <div class="metric-trend positive">↑ 12.8% throughput</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Knowledge Vectors</span></div>
+          <div class="metric-value">${state.documents.reduce((s, d) => s + (d.vectors_count || 0), 0).toLocaleString()}</div>
+          <div class="metric-trend positive">${state.documents.length} documents indexed</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Pending Work Items</span></div>
+          <div class="metric-value">${state.tasks.filter(t => t.status !== 'Completed').length}</div>
+          <div class="metric-trend positive">Assigned across team</div>
+        </div>
+      </div>
+
+      <div class="split-layout">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Inference Volume Telemetry</div>
+              <div class="card-subtitle">Real-time model gateway requests (${tf})</div>
+            </div>
+            <span class="badge badge-primary">P99 SLA: 99.98%</span>
+          </div>
+          <div class="chart-container">
+            ${chartData.map((val, idx) => `
+              <div class="chart-bar-group">
+                <div class="chart-tooltip">${chartLabels[idx]}: ${(val * 50).toLocaleString()} reqs</div>
+                <div class="chart-bar" style="height:${val}%;"></div>
+                <div class="chart-x-label">${chartLabels[idx]}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Assigned Tasks Queue</div>
+              <div class="card-subtitle">Your active work items</div>
+            </div>
+            <button class="btn btn-outline btn-sm" id="btnViewAllTasks">View All</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${state.tasks.slice(0, 4).map(t => `
+              <div style="display:flex; align-items:center; justify-content:space-between; padding:9px 12px; background:var(--bg-surface); border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
+                <div>
+                  <div style="font-weight:600; font-size:12.5px; color:var(--text-main);">${escapeHtml(t.title)}</div>
+                  <div style="font-size:11px; color:var(--text-muted);">Assigned to: <strong>${escapeHtml(t.assignee_name || 'Team')}</strong> • ${escapeHtml(t.priority)} Priority</div>
+                </div>
+                <span class="badge ${t.status === 'Completed' ? 'badge-success' : t.status === 'In Progress' ? 'badge-primary' : 'badge-warning'}">${escapeHtml(t.status)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('tf-24h').onclick = () => { state.overviewTimeframe = '24h'; renderOverview(container); };
+    document.getElementById('tf-7d').onclick = () => { state.overviewTimeframe = '7d'; renderOverview(container); };
+    document.getElementById('tf-30d').onclick = () => { state.overviewTimeframe = '30d'; renderOverview(container); };
+    document.getElementById('tf-12m').onclick = () => { state.overviewTimeframe = '12m'; renderOverview(container); };
+    document.getElementById('btnViewAllTasks').onclick = () => navigateTo('tasks');
+    document.getElementById('btnQuickNewTask').onclick = () => openCreateTaskModal();
+
+    document.getElementById('btnExportOverview').onclick = () => {
+      const csv = `Metric,Value,Timeframe\nTotal Requests,${reqs},${tf}\nTokens Processed,${tokens},${tf}\nActive Users,${users},${tf}\nPlatform Spend,${spend},${tf}`;
+      downloadFile(`nexa_overview_${tf}.csv`, csv, 'text/csv');
+      showToast('Report Exported', 'Downloaded overview CSV', 'success');
+    };
+  }
+
+  // =========================================================================
+  // PAGE 2: ROLE-BASED WORK ASSIGNMENT & TASKS
+  // =========================================================================
+  function renderTasks(container) {
+    const tasks = state.tasks.filter(t => {
+      if (state.tasksFilter !== 'all' && t.status.toLowerCase() !== state.tasksFilter.toLowerCase()) return false;
+      if (state.tasksSearch && !t.title.toLowerCase().includes(state.tasksSearch.toLowerCase()) && !t.description.toLowerCase().includes(state.tasksSearch.toLowerCase())) return false;
+      return true;
+    });
+
+    container.innerHTML = `
+      <div class="grid-4">
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Total Work Items</span></div>
+          <div class="metric-value">${state.tasks.length}</div>
+          <div class="metric-trend positive">Across all roles</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Pending Action</span></div>
+          <div class="metric-value">${state.tasks.filter(t => t.status === 'Pending').length}</div>
+          <div class="metric-trend negative">Requires attention</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>In Progress</span></div>
+          <div class="metric-value">${state.tasks.filter(t => t.status === 'In Progress').length}</div>
+          <div class="metric-trend positive">Actively worked on</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Completed</span></div>
+          <div class="metric-value">${state.tasks.filter(t => t.status === 'Completed').length}</div>
+          <div class="metric-trend positive">100% resolved</div>
+        </div>
+      </div>
+
+      <div class="toolbar-bar">
+        <div class="toolbar-search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" class="form-input" id="inputSearchTasks" placeholder="Search tasks, descriptions, assignees..." value="${escapeHtml(state.tasksSearch)}">
+        </div>
+
+        <div class="filter-tabs">
+          <button class="filter-tab-btn ${state.tasksFilter === 'all' ? 'active' : ''}" id="tF-all">All</button>
+          <button class="filter-tab-btn ${state.tasksFilter === 'pending' ? 'active' : ''}" id="tF-pending">Pending</button>
+          <button class="filter-tab-btn ${state.tasksFilter === 'in progress' ? 'active' : ''}" id="tF-inprog">In Progress</button>
+          <button class="filter-tab-btn ${state.tasksFilter === 'completed' ? 'active' : ''}" id="tF-completed">Completed</button>
+        </div>
+
+        <div class="toolbar-actions">
+          <button class="btn btn-primary btn-sm" id="btnOpenCreateTask">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Assign New Task</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Task Details</th>
+              <th>Assigned To</th>
+              <th>Target Role</th>
+              <th>Priority</th>
+              <th>Status</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tasks.length ? tasks.map(t => `
+              <tr>
+                <td>
+                  <div style="font-weight:600; font-size:13px; color:var(--text-main);">${escapeHtml(t.title)}</div>
+                  <div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(t.description || '')}</div>
+                </td>
+                <td>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <div class="avatar-circle" style="width:24px; height:24px; font-size:10px;">
+                      ${t.assignee_photo ? `<img class="avatar-photo" src="${escapeHtml(t.assignee_photo)}" alt="">` : (t.assignee_name || 'U').slice(0, 2)}
+                    </div>
+                    <span>${escapeHtml(t.assignee_name || 'Unassigned')}</span>
+                  </div>
+                </td>
+                <td><span class="badge badge-neutral">${escapeHtml(t.target_role || 'team')}</span></td>
+                <td>
+                  <span class="badge ${t.priority === 'Critical' ? 'badge-danger' : t.priority === 'High' ? 'badge-warning' : 'badge-neutral'}">
+                    ${escapeHtml(t.priority)}
+                  </span>
+                </td>
+                <td>
+                  <select class="form-select task-status-select" data-id="${t.id}" style="padding:3px 6px; font-size:11.5px; width:120px;">
+                    <option value="Pending" ${t.status === 'Pending' ? 'selected' : ''}>Pending</option>
+                    <option value="In Progress" ${t.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                    <option value="Completed" ${t.status === 'Completed' ? 'selected' : ''}>Completed</option>
+                  </select>
+                </td>
+                <td style="text-align:right;">
+                  <button class="btn btn-danger btn-sm btnDeleteTask" data-id="${t.id}">✕</button>
+                </td>
+              </tr>
+            `).join('') : `
+              <tr>
+                <td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">
+                  No work assignments found matching criteria.
+                </td>
+              </tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('inputSearchTasks').oninput = (e) => {
+      state.tasksSearch = e.target.value;
+      renderTasks(container);
+    };
+
+    document.getElementById('tF-all').onclick = () => { state.tasksFilter = 'all'; renderTasks(container); };
+    document.getElementById('tF-pending').onclick = () => { state.tasksFilter = 'pending'; renderTasks(container); };
+    document.getElementById('tF-inprog').onclick = () => { state.tasksFilter = 'in progress'; renderTasks(container); };
+    document.getElementById('tF-completed').onclick = () => { state.tasksFilter = 'completed'; renderTasks(container); };
+
+    document.getElementById('btnOpenCreateTask').onclick = openCreateTaskModal;
+
+    document.querySelectorAll('.task-status-select').forEach(sel => {
+      sel.onchange = async (e) => {
+        const taskId = sel.dataset.id;
+        const newStatus = e.target.value;
+        try {
+          await apiFetch(`/tasks/${taskId}/status`, {
+            method: 'PUT',
+            body: JSON.stringify({ status: newStatus })
+          });
+          const item = state.tasks.find(t => t.id === taskId);
+          if (item) item.status = newStatus;
+          showToast('Task Updated', `Status changed to ${newStatus}`, 'success');
+        } catch (err) {
+          showToast('Failed to update status', err.message, 'danger');
+        }
+      };
+    });
+
+    document.querySelectorAll('.btnDeleteTask').forEach(btn => {
+      btn.onclick = async () => {
+        const taskId = btn.dataset.id;
+        try {
+          await apiFetch(`/tasks/${taskId}`, { method: 'DELETE' });
+          state.tasks = state.tasks.filter(t => t.id !== taskId);
+          showToast('Task Deleted', '', 'info');
+          renderTasks(container);
+        } catch (err) {
+          showToast('Failed to delete task', err.message, 'danger');
+        }
+      };
+    });
+  }
+
+  function openCreateTaskModal() {
+    const userOptions = state.team.map(u => `<option value="${u.id}">${escapeHtml(u.name)} (${escapeHtml(u.role_title)})</option>`).join('');
+    const body = `
+      <div class="form-group">
+        <label class="form-label">Task Title:</label>
+        <input type="text" class="form-input" id="newTaskTitle" placeholder="e.g. Audit Q4 compliance document vectors">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description & Deliverables:</label>
+        <textarea class="form-textarea" id="newTaskDesc" placeholder="Provide instructions for the assignee..."></textarea>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Assign To Colleague:</label>
+          <select class="form-select" id="newTaskAssignee">
+            <option value="">Unassigned (Team Pool)</option>
+            ${userOptions}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Target Role:</label>
+          <select class="form-select" id="newTaskTargetRole">
+            <option value="engineer">AI Systems Engineer</option>
+            <option value="knowledge_manager">Knowledge Manager</option>
+            <option value="operator">Operations Lead</option>
+            <option value="member">Enterprise Member</option>
+            <option value="admin">Platform Admin</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Priority Level:</label>
+        <select class="form-select" id="newTaskPriority">
+          <option value="Low">Low</option>
+          <option value="Medium" selected>Medium</option>
+          <option value="High">High</option>
+          <option value="Critical">Critical</option>
+        </select>
+      </div>
+    `;
+    const footer = `
+      <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+      <button class="btn btn-primary btn-sm" id="btnSubmitNewTask">Create & Dispatch Task</button>
+    `;
+    setupGenericModal('Assign Work Item', body, footer);
+    document.getElementById('btnSubmitNewTask').onclick = async () => {
+      const title = document.getElementById('newTaskTitle').value.trim();
+      const description = document.getElementById('newTaskDesc').value.trim();
+      const assigned_to_user_id = document.getElementById('newTaskAssignee').value;
+      const target_role = document.getElementById('newTaskTargetRole').value;
+      const priority = document.getElementById('newTaskPriority').value;
+
+      if (!title) {
+        showToast('Task title required', '', 'danger');
+        return;
+      }
+
+      try {
+        const res = await apiFetch('/tasks', {
+          method: 'POST',
+          body: JSON.stringify({ title, description, assigned_to_user_id, target_role, priority })
+        });
+        showToast('Work Item Assigned', `${title} dispatched with live notification`, 'success');
+        closeGenericModal();
+        await loadInitialData();
+        navigateTo('tasks');
+      } catch (err) {
+        showToast('Failed to create task', err.message, 'danger');
+      }
+    };
+  }
+
+  // =========================================================================
+  // PAGE 3: TEAM GOVERNANCE (Admin Only)
+  // =========================================================================
+  function renderTeam(container) {
+    container.innerHTML = `
+      <div class="toolbar-bar">
+        <div>
+          <div style="font-weight:700; font-size:16px;">Enterprise Team & Role Governance</div>
+          <div style="font-size:12px; color:var(--text-muted);">Manage member privileges and RBAC access</div>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnInviteTeam">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Invite Team Member</span>
+        </button>
+      </div>
+
+      <div class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Role</th>
+              <th>Email</th>
+              <th>Access Level</th>
+              <th>Member Since</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${state.team.map(m => `
+              <tr>
+                <td>
+                  <div style="display:flex; align-items:center; gap:10px;">
+                    <div class="avatar-circle" style="width:32px; height:32px; font-size:12px;">
+                      ${renderUserAvatar(m, 32)}
+                    </div>
+                    <span style="font-weight:600; color:var(--text-main);">${escapeHtml(m.name)}</span>
+                  </div>
+                </td>
+                <td>${escapeHtml(m.role_title || m.role)}</td>
+                <td style="color:var(--text-secondary);">${escapeHtml(m.email)}</td>
+                <td><span class="badge ${m.role === 'admin' ? 'badge-primary' : 'badge-neutral'}">${escapeHtml(m.role)}</span></td>
+                <td style="font-size:12px; color:var(--text-muted);">${(m.created_at || '').slice(0, 10)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('btnInviteTeam').onclick = () => {
+      const body = `
+        <div class="form-group">
+          <label class="form-label">Full Name:</label>
+          <input type="text" class="form-input" id="invName" placeholder="e.g. David Kim">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Email Address:</label>
+          <input type="email" class="form-input" id="invEmail" placeholder="e.g. david.k@nexa.ai">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Role Assignment:</label>
+          <select class="form-select" id="invRole">
+            <option value="engineer">AI Systems Engineer</option>
+            <option value="knowledge_manager">Knowledge Manager</option>
+            <option value="operator">Operations Lead</option>
+            <option value="member">Enterprise Member</option>
+            <option value="admin">Platform Administrator</option>
+          </select>
+        </div>
+      `;
+      const footer = `
+        <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="btnSubmitInvite">Send Access Invite</button>
+      `;
+      setupGenericModal('Invite Colleague to Workspace', body, footer);
+      document.getElementById('btnSubmitInvite').onclick = async () => {
+        const name = document.getElementById('invName').value.trim();
+        const email = document.getElementById('invEmail').value.trim();
+        const role = document.getElementById('invRole').value;
+        try {
+          await apiFetch('/users/invite', {
+            method: 'POST',
+            body: JSON.stringify({ name, email, role })
+          });
+          showToast('Invitation Dispatched', `${name} added to workspace`, 'success');
+          closeGenericModal();
+          await loadInitialData();
+          renderTeam(container);
+        } catch (err) {
+          showToast('Failed to invite user', err.message, 'danger');
+        }
+      };
+    };
+  }
+
+  // =========================================================================
+  // PAGE 4: DOCUMENTS (RAG Knowledge Base)
+  // =========================================================================
+  function renderDocuments(container) {
+    const docs = state.documents.filter(d => {
+      if (state.documentsFilter !== 'all' && (d.doc_type || '').toLowerCase() !== state.documentsFilter.toLowerCase()) return false;
+      if (state.documentsSearch && !d.name.toLowerCase().includes(state.documentsSearch.toLowerCase()) && !(d.content || '').toLowerCase().includes(state.documentsSearch.toLowerCase())) return false;
+      return true;
+    });
+
+    container.innerHTML = `
+      <div class="grid-4">
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Knowledge Files</span></div>
+          <div class="metric-value">${state.documents.length}</div>
+          <div class="metric-trend positive">Fully indexed for RAG</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Indexed Vectors</span></div>
+          <div class="metric-value">${state.documents.reduce((s, d) => s + (d.vectors_count || 0), 0).toLocaleString()}</div>
+          <div class="metric-trend positive">1536-dim embeddings</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Retrieval Latency</span></div>
+          <div class="metric-value">28ms</div>
+          <div class="metric-trend positive">Sub-50ms guarantee</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Index Status</span></div>
+          <div class="metric-value">100%</div>
+          <div class="metric-trend positive">Zero errors</div>
+        </div>
+      </div>
+
+      <div class="toolbar-bar">
+        <div class="toolbar-search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" class="form-input" id="inputSearchDocs" placeholder="Search knowledge docs, embeddings..." value="${escapeHtml(state.documentsSearch)}">
+        </div>
+
+        <div class="filter-tabs">
+          <button class="filter-tab-btn ${state.documentsFilter === 'all' ? 'active' : ''}" id="dF-all">All</button>
+          <button class="filter-tab-btn ${state.documentsFilter === 'pdf' ? 'active' : ''}" id="dF-pdf">PDF</button>
+          <button class="filter-tab-btn ${state.documentsFilter === 'markdown' ? 'active' : ''}" id="dF-md">Markdown</button>
+          <button class="filter-tab-btn ${state.documentsFilter === 'txt' ? 'active' : ''}" id="dF-txt">TXT</button>
+        </div>
+
+        <div class="toolbar-actions">
+          <button class="btn btn-secondary btn-sm" id="btnExportDocs">Export Catalog</button>
+          <button class="btn btn-primary btn-sm" id="btnUploadDoc">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Upload Document</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Document Name</th>
+              <th>Format</th>
+              <th>Size</th>
+              <th>Vectors</th>
+              <th>Chunks</th>
+              <th>Status</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${docs.length ? docs.map(d => `
+              <tr>
+                <td style="font-weight:600;">
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--primary);"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                    <span>${escapeHtml(d.name)}</span>
+                  </div>
+                </td>
+                <td><span class="badge badge-neutral">${escapeHtml(d.doc_type)}</span></td>
+                <td>${escapeHtml(d.size_bytes)}</td>
+                <td><span style="font-weight:600; color:var(--text-main);">${(d.vectors_count || 0).toLocaleString()}</span></td>
+                <td>${d.chunks_count || 0}</td>
+                <td><span class="badge badge-success">● ${escapeHtml(d.status)}</span></td>
+                <td style="text-align:right;">
+                  <div style="display:inline-flex; gap:6px;">
+                    <button class="btn btn-secondary btn-sm btnPreviewDoc" data-id="${d.id}">Preview</button>
+                    <button class="btn btn-outline btn-sm btnReindexDoc" data-id="${d.id}">Re-index</button>
+                    <button class="btn btn-danger btn-sm btnDeleteDoc" data-id="${d.id}">✕</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('') : `
+              <tr>
+                <td colspan="7" style="text-align:center; padding:30px; color:var(--text-muted);">No documents found.</td>
+              </tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('inputSearchDocs').oninput = (e) => {
+      state.documentsSearch = e.target.value;
+      renderDocuments(container);
+    };
+
+    document.getElementById('dF-all').onclick = () => { state.documentsFilter = 'all'; renderDocuments(container); };
+    document.getElementById('dF-pdf').onclick = () => { state.documentsFilter = 'pdf'; renderDocuments(container); };
+    document.getElementById('dF-md').onclick = () => { state.documentsFilter = 'markdown'; renderDocuments(container); };
+    document.getElementById('dF-txt').onclick = () => { state.documentsFilter = 'txt'; renderDocuments(container); };
+
+    document.getElementById('btnExportDocs').onclick = () => {
+      const csv = 'ID,Name,Type,Size,Vectors,Chunks,Status\n' + state.documents.map(d => `"${d.id}","${d.name}","${d.doc_type}","${d.size_bytes}",${d.vectors_count},${d.chunks_count},"${d.status}"`).join('\n');
+      downloadFile('nexa_document_catalog.csv', csv, 'text/csv');
+      showToast('Catalog Exported', '', 'success');
+    };
+
+    document.getElementById('btnUploadDoc').onclick = () => {
+      const body = `
+        <div class="form-group">
+          <label class="form-label">Document Name:</label>
+          <input type="text" class="form-input" id="inputNewDocName" placeholder="e.g. Q4_Strategy_Roadmap.pdf">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Document Format:</label>
+          <select class="form-select" id="selNewDocType">
+            <option value="PDF">PDF Document</option>
+            <option value="Markdown">Markdown (.md)</option>
+            <option value="TXT">Plain Text (.txt)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Knowledge Content / Text:</label>
+          <textarea class="form-textarea" id="inputNewDocContent" placeholder="Paste knowledge briefing text here..."></textarea>
+        </div>
+      `;
+      const footer = `
+        <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="btnSubmitUpload">Index Document</button>
+      `;
+      setupGenericModal('Ingest Knowledge Document', body, footer);
+      document.getElementById('btnSubmitUpload').onclick = async () => {
+        const name = document.getElementById('inputNewDocName').value.trim() || 'Untitled_Document.pdf';
+        const type = document.getElementById('selNewDocType').value;
+        const content = document.getElementById('inputNewDocContent').value.trim() || 'Document content indexed into vector space.';
+        try {
+          await apiFetch('/documents', {
+            method: 'POST',
+            body: JSON.stringify({ name, type, content, size: `${(content.length / 1024).toFixed(1)} KB` })
+          });
+          showToast('Document Indexed', `${name} embeddings generated`, 'success');
+          closeGenericModal();
+          await loadInitialData();
+          renderDocuments(container);
+        } catch (err) {
+          showToast('Upload failed', err.message, 'danger');
+        }
+      };
+    };
+
+    document.querySelectorAll('.btnPreviewDoc').forEach(btn => {
+      btn.onclick = () => {
+        const doc = state.documents.find(d => d.id === btn.dataset.id);
+        if (!doc) return;
+        const body = `
+          <div style="margin-bottom:12px; display:flex; gap:8px;">
+            <span class="badge badge-primary">${escapeHtml(doc.doc_type)}</span>
+            <span class="badge badge-success">${doc.vectors_count} Vectors</span>
+            <span class="badge badge-neutral">${doc.chunks_count} Chunks</span>
+          </div>
+          <div style="background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:12px; font-size:13px; max-height:220px; overflow-y:auto; line-height:1.6; white-space:pre-wrap;">${escapeHtml(doc.content)}</div>
+        `;
+        const footer = `
+          <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>
+          <button class="btn btn-primary btn-sm" id="btnDownloadPreviewDoc">Download Text</button>
+        `;
+        setupGenericModal(`Preview: ${doc.name}`, body, footer);
+        document.getElementById('btnDownloadPreviewDoc').onclick = () => {
+          downloadFile(doc.name, doc.content);
+        };
+      };
+    });
+
+    document.querySelectorAll('.btnReindexDoc').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          const res = await apiFetch(`/documents/${btn.dataset.id}/reindex`, { method: 'POST' });
+          showToast('Re-indexing Complete', `Recalculated ${res.vectors_count} vectors`, 'success');
+          await loadInitialData();
+          renderDocuments(container);
+        } catch (err) {
+          showToast('Re-index failed', err.message, 'danger');
+        }
+      };
+    });
+
+    document.querySelectorAll('.btnDeleteDoc').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch(`/documents/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Document Deleted', '', 'info');
+          await loadInitialData();
+          renderDocuments(container);
+        } catch (err) {
+          showToast('Delete failed', err.message, 'danger');
+        }
+      };
+    });
+  }
+
+  // =========================================================================
+  // PAGE 5: AI AGENTS (Multi-Agent Studio)
+  // =========================================================================
+  function renderAgents(container) {
+    const agents = state.agents.filter(a => {
+      if (state.agentsFilter !== 'all' && a.status.toLowerCase() !== state.agentsFilter.toLowerCase()) return false;
+      if (state.agentsSearch && !a.name.toLowerCase().includes(state.agentsSearch.toLowerCase()) && !a.role.toLowerCase().includes(state.agentsSearch.toLowerCase())) return false;
+      return true;
+    });
+
+    container.innerHTML = `
+      <div class="toolbar-bar">
+        <div class="toolbar-search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" class="form-input" id="inputSearchAgents" placeholder="Search autonomous agents by name, role..." value="${escapeHtml(state.agentsSearch)}">
+        </div>
+
+        <div class="filter-tabs">
+          <button class="filter-tab-btn ${state.agentsFilter === 'all' ? 'active' : ''}" id="agF-all">All</button>
+          <button class="filter-tab-btn ${state.agentsFilter === 'active' ? 'active' : ''}" id="agF-active">Active</button>
+          <button class="filter-tab-btn ${state.agentsFilter === 'paused' ? 'active' : ''}" id="agF-paused">Paused</button>
+        </div>
+
+        <div class="toolbar-actions">
+          <button class="btn btn-primary btn-sm" id="btnDeployAgent">Deploy New Agent</button>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        ${agents.map(ag => `
+          <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+              <div style="display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:12px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <div style="width:34px; height:34px; border-radius:var(--radius-sm); background:var(--primary-light); color:var(--primary); display:flex; align-items:center; justify-content:center; border:1px solid var(--primary-border);">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/></svg>
+                  </div>
+                  <div>
+                    <div style="font-weight:700; font-size:14px; color:var(--text-main);">${escapeHtml(ag.name)}</div>
+                    <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(ag.role)}</div>
+                  </div>
+                </div>
+                <span class="badge ${ag.status === 'Active' ? 'badge-success' : 'badge-warning'}">● ${escapeHtml(ag.status)}</span>
+              </div>
+
+              <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.5; margin-bottom:12px;">
+                ${escapeHtml((ag.system_prompt || '').slice(0, 100))}...
+              </p>
+
+              <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:12px;">
+                <span class="badge badge-neutral">${escapeHtml(ag.model)}</span>
+                ${(ag.tools || []).map(t => `<span class="badge badge-primary" style="font-size:10.5px;">${escapeHtml(t)}</span>`).join('')}
+              </div>
+
+              <div style="font-size:11px; color:var(--text-muted); padding-top:8px; border-top:1px solid var(--border-subtle); margin-bottom:12px;">
+                Executions: <strong>${ag.executions_count || 0}</strong> • Last run: ${escapeHtml(ag.last_run || 'Never')}
+              </div>
+            </div>
+
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-primary btn-sm btnRunAgent" data-id="${ag.id}" style="flex:1;">Test Run</button>
+              <button class="btn btn-secondary btn-sm btnToggleAgent" data-id="${ag.id}">${ag.status === 'Active' ? 'Pause' : 'Activate'}</button>
+              <button class="btn btn-danger btn-sm btnDeleteAgent" data-id="${ag.id}">✕</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    document.getElementById('inputSearchAgents').oninput = (e) => {
+      state.agentsSearch = e.target.value;
+      renderAgents(container);
+    };
+
+    document.getElementById('agF-all').onclick = () => { state.agentsFilter = 'all'; renderAgents(container); };
+    document.getElementById('agF-active').onclick = () => { state.agentsFilter = 'active'; renderAgents(container); };
+    document.getElementById('agF-paused').onclick = () => { state.agentsFilter = 'paused'; renderAgents(container); };
+
+    document.getElementById('btnDeployAgent').onclick = () => {
+      const body = `
+        <div class="form-group">
+          <label class="form-label">Agent Name:</label>
+          <input type="text" class="form-input" id="newAgName" placeholder="e.g. Financial Data Auditor">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Role Category:</label>
+          <input type="text" class="form-input" id="newAgRole" placeholder="e.g. Audit & Reporting">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Base Reasoning Model:</label>
+          <select class="form-select" id="newAgModel">
+            <option value="Nexa Reasoner Pro">Nexa Reasoner Pro (v3.5)</option>
+            <option value="Nexa Flash 2.0">Nexa Flash 2.0 (Fast)</option>
+            <option value="Nexa Code Specialist">Nexa Code Specialist (v4)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">System Instructions:</label>
+          <textarea class="form-textarea" id="newAgPrompt" placeholder="Describe agent responsibilities and triggers..."></textarea>
+        </div>
+      `;
+      const footer = `
+        <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="btnSubmitDeployAgent">Deploy Agent</button>
+      `;
+      setupGenericModal('Deploy Autonomous AI Agent', body, footer);
+      document.getElementById('btnSubmitDeployAgent').onclick = async () => {
+        const name = document.getElementById('newAgName').value.trim() || 'Untitled Agent';
+        const role = document.getElementById('newAgRole').value.trim() || 'Operations';
+        const model = document.getElementById('newAgModel').value;
+        const system_prompt = document.getElementById('newAgPrompt').value.trim() || 'Automated agent.';
+        try {
+          await apiFetch('/agents', {
+            method: 'POST',
+            body: JSON.stringify({ name, role, model, system_prompt, tools: ['Document Retrieval', 'Web Search'] })
+          });
+          showToast('Agent Deployed', `${name} is live`, 'success');
+          closeGenericModal();
+          await loadInitialData();
+          renderAgents(container);
+        } catch (err) {
+          showToast('Deploy failed', err.message, 'danger');
+        }
+      };
+    };
+
+    document.querySelectorAll('.btnRunAgent').forEach(btn => {
+      btn.onclick = () => {
+        const ag = state.agents.find(a => a.id === btn.dataset.id);
+        if (!ag) return;
+        const body = `
+          <div class="form-group">
+            <label class="form-label">Task Input for ${escapeHtml(ag.name)}:</label>
+            <input type="text" class="form-input" id="inputAgentTask" placeholder="e.g. Audit Q3 financial report revenue figures">
+          </div>
+          <div id="termOutput" style="display:none; background:#080a0f; color:#10b981; font-family:var(--font-mono); font-size:12px; padding:12px; border-radius:var(--radius-md); max-height:160px; overflow-y:auto; line-height:1.6;"></div>
+        `;
+        const footer = `
+          <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>
+          <button class="btn btn-primary btn-sm" id="btnExecuteAgentRun">Execute Task</button>
+        `;
+        setupGenericModal(`Test Run: ${ag.name}`, body, footer);
+        document.getElementById('btnExecuteAgentRun').onclick = async () => {
+          const task = document.getElementById('inputAgentTask').value.trim() || 'Default task';
+          const term = document.getElementById('termOutput');
+          term.style.display = 'block';
+          term.textContent = `> Dispatching task to ${ag.name}...\n`;
+          try {
+            const res = await apiFetch(`/agents/${ag.id}/run`, {
+              method: 'POST',
+              body: JSON.stringify({ task })
+            });
+            term.textContent += `> [1/2] Ingesting vector embeddings for grounding...\n> [2/2] ${res.result}\n> Completed in ${res.latency_ms}ms.\n`;
+            showToast('Task Complete', '', 'success');
+            await loadInitialData();
+          } catch (err) {
+            term.textContent += `> Error: ${err.message}\n`;
+          }
+        };
+      };
+    });
+
+    document.querySelectorAll('.btnToggleAgent').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch(`/agents/${btn.dataset.id}/toggle`, { method: 'POST' });
+          await loadInitialData();
+          renderAgents(container);
+        } catch (err) {
+          showToast('Toggle failed', err.message, 'danger');
+        }
+      };
+    });
+
+    document.querySelectorAll('.btnDeleteAgent').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch(`/agents/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Agent Decommissioned', '', 'info');
+          await loadInitialData();
+          renderAgents(container);
+        } catch (err) {
+          showToast('Delete failed', err.message, 'danger');
+        }
+      };
+    });
+  }
+
+  // =========================================================================
+  // PAGE 6: PROMPTS LIBRARY & EVALUATION BENCHMARK
+  // =========================================================================
+  function renderPrompts(container) {
+    container.innerHTML = `
+      <div class="toolbar-bar">
+        <div class="filter-tabs">
+          <button class="filter-tab-btn ${state.promptsTab === 'library' ? 'active' : ''}" id="pTab-lib">Prompt Library (${state.prompts.length})</button>
+          <button class="filter-tab-btn ${state.promptsTab === 'eval' ? 'active' : ''}" id="pTab-eval">Evaluation Benchmark</button>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnCreatePrompt">Create Prompt</button>
+      </div>
+      <div id="promptsContentArea"></div>
+    `;
+
+    document.getElementById('pTab-lib').onclick = () => { state.promptsTab = 'library'; renderPrompts(container); };
+    document.getElementById('pTab-eval').onclick = () => { state.promptsTab = 'eval'; renderPrompts(container); };
+
+    document.getElementById('btnCreatePrompt').onclick = () => {
+      const body = `
+        <div class="form-group">
+          <label class="form-label">Prompt Title:</label>
+          <input type="text" class="form-input" id="newPTitle" placeholder="e.g. SQL Query Generator">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Category:</label>
+          <select class="form-select" id="newPCategory">
+            <option value="General">General</option>
+            <option value="Coding">Coding</option>
+            <option value="RAG">RAG & Knowledge</option>
+            <option value="Support">Support</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Template (Use {{variable}} for dynamic slots):</label>
+          <textarea class="form-textarea" id="newPTemplate" placeholder="Extract {{key_metric}} from the following {{document_content}}..."></textarea>
+        </div>
+      `;
+      const footer = `
+        <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="btnSubmitPrompt">Save Prompt</button>
+      `;
+      setupGenericModal('Create Prompt Template', body, footer);
+      document.getElementById('btnSubmitPrompt').onclick = async () => {
+        const title = document.getElementById('newPTitle').value.trim() || 'Untitled Prompt';
+        const category = document.getElementById('newPCategory').value;
+        const template = document.getElementById('newPTemplate').value.trim() || 'Prompt body...';
+        try {
+          await apiFetch('/prompts', {
+            method: 'POST',
+            body: JSON.stringify({ title, category, template })
+          });
+          showToast('Prompt Saved', title, 'success');
+          closeGenericModal();
+          await loadInitialData();
+          renderPrompts(container);
+        } catch (err) {
+          showToast('Failed to save prompt', err.message, 'danger');
+        }
+      };
+    };
+
+    const area = document.getElementById('promptsContentArea');
+    if (state.promptsTab === 'library') {
+      renderPromptsList(area);
+    } else {
+      renderPromptsEval(area);
+    }
+  }
+
+  function renderPromptsList(container) {
+    container.innerHTML = `
+      <div class="grid-3">
+        ${state.prompts.map(p => `
+          <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div style="font-weight:700; font-size:14px;">${escapeHtml(p.title)}</div>
+                <span class="badge badge-primary">${escapeHtml(p.category)}</span>
+              </div>
+              <div style="background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:10px; font-size:12px; color:var(--text-secondary); line-height:1.5; margin-bottom:10px; max-height:110px; overflow-y:auto; white-space:pre-wrap;">${escapeHtml(p.template)}</div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-secondary btn-sm btnCopyPrompt" data-template="${escapeHtml(p.template)}" style="flex:1;">Copy</button>
+              <button class="btn btn-danger btn-sm btnDeletePrompt" data-id="${p.id}">✕</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    document.querySelectorAll('.btnCopyPrompt').forEach(btn => {
+      btn.onclick = () => copyToClipboard(btn.dataset.template, 'Prompt template copied!');
+    });
+
+    document.querySelectorAll('.btnDeletePrompt').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch(`/prompts/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Prompt Deleted', '', 'info');
+          await loadInitialData();
+          renderPrompts(container);
+        } catch (err) {
+          showToast('Delete failed', err.message, 'danger');
+        }
+      };
+    });
+  }
+
+  function renderPromptsEval(container) {
+    container.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Prompt Benchmark Evaluation Matrix</div>
+            <div class="card-subtitle">Side-by-side comparative accuracy against test queries</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnRunBenchmarkTest">Run Evaluation</button>
+        </div>
+        <div class="grid-2">
+          <div style="background:var(--bg-surface); padding:16px; border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
+            <div style="font-weight:700; color:var(--primary); margin-bottom:8px;">Variant A (Baseline)</div>
+            <div style="font-size:12px; margin-bottom:10px; background:var(--bg-body); padding:8px; border-radius:var(--radius-sm);">"Summarize the financial statements in 3 bullets."</div>
+            <div style="font-size:12px; display:flex; flex-direction:column; gap:4px;">
+              <div>Factuality: <strong>94.8%</strong></div>
+              <div>Latency: <strong>1.14s</strong></div>
+              <div>Token Usage: <strong>412 tokens</strong></div>
+            </div>
+          </div>
+          <div style="background:var(--bg-surface); padding:16px; border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
+            <div style="font-weight:700; color:var(--primary); margin-bottom:8px;">Variant B (Optimized)</div>
+            <div style="font-size:12px; margin-bottom:10px; background:var(--bg-body); padding:8px; border-radius:var(--radius-sm);">"Act as a CFO. Extract top 3 revenue anomalies with numeric citations."</div>
+            <div style="font-size:12px; display:flex; flex-direction:column; gap:4px;">
+              <div>Factuality: <strong>99.4% (+4.6%)</strong></div>
+              <div>Latency: <strong>0.92s (19% faster)</strong></div>
+              <div>Token Usage: <strong>318 tokens (+22%)</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnRunBenchmarkTest').onclick = () => {
+      showToast('Evaluation Finished', 'Variant B scored 99.4% composite accuracy', 'success');
+    };
+  }
+
+  // =========================================================================
+  // PAGE 7: AI CHAT (Enterprise Copilot)
+  // =========================================================================
+  async function renderChat(container) {
+    let chats = state.chats;
+    try {
+      chats = await apiFetch('/chats');
+      state.chats = chats;
+    } catch (e) {}
+
+    if (!state.currentChatId && chats.length > 0) {
+      state.currentChatId = chats[0].id;
+    }
+
+    const currentChat = chats.find(c => c.id === state.currentChatId) || chats[0] || {
+      id: 'default',
+      title: 'AI Session',
+      model: 'Nexa Reasoner Pro',
+      messages: [{ sender: 'ai', text: 'Hello! How can I assist you with your platform intelligence today?' }]
+    };
+
+    container.innerHTML = `
+      <div class="chat-workspace">
+        <div class="chat-sessions-sidebar">
+          <div class="chat-sessions-header">
+            <span style="font-weight:700; font-size:13px;">Conversations</span>
+            <button class="btn btn-primary btn-sm" id="btnNewChatSession" style="padding:2px 6px;">+ New</button>
+          </div>
+          <div class="chat-sessions-list">
+            ${chats.map(c => `
+              <div class="chat-session-item ${c.id === currentChat.id ? 'active' : ''}" data-chat-id="${c.id}">
+                <span class="chat-session-title">${escapeHtml(c.title)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="chat-main-panel">
+          <div class="chat-header-bar">
+            <span class="chat-model-badge">${escapeHtml(currentChat.model)}</span>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-outline btn-sm" id="btnExportChatLog">Export Transcript</button>
+              <button class="btn btn-danger btn-sm" id="btnDeleteChatSession">Delete</button>
+            </div>
+          </div>
+
+          <div class="chat-messages-scroll" id="chatScrollBox">
+            ${(currentChat.messages || []).map(m => `
+              <div class="chat-bubble-row ${m.sender === 'user' ? 'user' : ''}">
+                <div class="chat-avatar ${m.sender === 'user' ? 'user' : 'ai'}">
+                  ${m.sender === 'user' ? renderUserAvatar(state.currentUser, 32) : '✦'}
+                </div>
+                <div class="chat-bubble-content">
+                  <div style="font-size:11px; margin-bottom:4px; font-weight:600; color:${m.sender === 'user' ? 'rgba(255,255,255,0.75)' : 'var(--text-muted)'};">
+                    ${m.sender === 'user' ? (state.currentUser ? state.currentUser.name : 'You') : 'NexaAI Assistant'}
+                  </div>
+                  <div>${formatMessageText(m.text)}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="chat-input-container">
+            <input type="text" class="chat-input-field" id="inputChatMsg" placeholder="Ask NexaAI Copilot anything... (Press Enter to send)" autocomplete="off">
+            <button class="btn btn-primary" id="btnSendChatMsg">Send</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const scrollBox = document.getElementById('chatScrollBox');
+    if (scrollBox) scrollBox.scrollTop = scrollBox.scrollHeight;
+
+    document.querySelectorAll('.chat-session-item').forEach(item => {
+      item.onclick = () => {
+        state.currentChatId = item.dataset.chatId;
+        renderChat(container);
+      };
+    });
+
+    document.getElementById('btnNewChatSession').onclick = async () => {
+      try {
+        const newChat = await apiFetch('/chats', { method: 'POST', body: JSON.stringify({ title: 'New AI Conversation' }) });
+        state.currentChatId = newChat.id;
+        showToast('New Chat Created', '', 'success');
+        renderChat(container);
+      } catch (err) {
+        showToast('Failed to create chat', err.message, 'danger');
+      }
+    };
+
+    document.getElementById('btnDeleteChatSession').onclick = async () => {
+      if (!state.currentChatId) return;
+      try {
+        await apiFetch(`/chats/${state.currentChatId}`, { method: 'DELETE' });
+        state.currentChatId = null;
+        showToast('Conversation Deleted', '', 'info');
+        renderChat(container);
+      } catch (err) {
+        showToast('Delete failed', err.message, 'danger');
+      }
+    };
+
+    document.getElementById('btnExportChatLog').onclick = () => {
+      const text = (currentChat.messages || []).map(m => `[${m.sender.toUpperCase()}]: ${m.text}`).join('\n\n');
+      downloadFile('chat_transcript.txt', text);
+    };
+
+    const inputMsg = document.getElementById('inputChatMsg');
+    const sendBtn = document.getElementById('btnSendChatMsg');
+
+    async function sendMsg() {
+      const text = inputMsg.value.trim();
+      if (!text || !currentChat.id) return;
+      inputMsg.value = '';
+
+      try {
+        await apiFetch(`/chats/${currentChat.id}/messages`, {
+          method: 'POST',
+          body: JSON.stringify({ text, model: currentChat.model })
+        });
+        renderChat(container);
+      } catch (err) {
+        showToast('Message send failed', err.message, 'danger');
+      }
+    }
+
+    sendBtn.onclick = sendMsg;
+    inputMsg.onkeydown = (e) => {
+      if (e.key === 'Enter') sendMsg();
+    };
+  }
+
+  function formatMessageText(text) {
+    let str = escapeHtml(text || '');
+    str = str.replace(/```([a-z]*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
+    str = str.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+    str = str.replace(/\n/g, '<br>');
+    return str;
+  }
+
+  // =========================================================================
+  // PAGE 8: ANALYTICS & OBSERVABILITY
+  // =========================================================================
+  function renderAnalytics(container) {
+    container.innerHTML = `
+      <div class="grid-4">
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>P95 API Latency</span></div>
+          <div class="metric-value">1.82s</div>
+          <div class="metric-trend positive">↓ 120ms improvement</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>API Success Rate</span></div>
+          <div class="metric-value">99.98%</div>
+          <div class="metric-trend positive">Zero critical alerts</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Avg Tokens / Query</span></div>
+          <div class="metric-value">412</div>
+          <div class="metric-trend positive">Dense semantic chunking</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-card-top"><span>Cost / 1K Queries</span></div>
+          <div class="metric-value">$0.007</div>
+          <div class="metric-trend positive">Optimized local routing</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:18px;">
+        <div class="card-header">
+          <div class="card-title">Endpoint Telemetry Table</div>
+          <button class="btn btn-secondary btn-sm" id="btnExportAnalyticsCSV">Export CSV</button>
+        </div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Endpoint</th>
+                <th>Method</th>
+                <th>Throughput</th>
+                <th>Avg Latency</th>
+                <th>Health Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>/api/chat/completions</code></td>
+                <td><span class="badge badge-primary">POST</span></td>
+                <td>2,842 reqs</td>
+                <td>420ms</td>
+                <td><span class="badge badge-success">Healthy</span></td>
+              </tr>
+              <tr>
+                <td><code>/api/documents/vector-search</code></td>
+                <td><span class="badge badge-primary">POST</span></td>
+                <td>1,210 reqs</td>
+                <td>28ms</td>
+                <td><span class="badge badge-success">Healthy</span></td>
+              </tr>
+              <tr>
+                <td><code>/api/agents/execute</code></td>
+                <td><span class="badge badge-primary">POST</span></td>
+                <td>769 reqs</td>
+                <td>1.14s</td>
+                <td><span class="badge badge-success">Healthy</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnExportAnalyticsCSV').onclick = () => {
+      const csv = 'Endpoint,Method,Throughput,Latency,Status\n/api/chat/completions,POST,2842,420ms,Healthy\n/api/documents/vector-search,POST,1210,28ms,Healthy';
+      downloadFile('nexa_analytics.csv', csv);
+      showToast('Analytics Exported', '', 'success');
+    };
+  }
+
+  // =========================================================================
+  // PAGE 9: DEVELOPER API KEYS
+  // =========================================================================
+  function renderApiKeys(container) {
+    container.innerHTML = `
+      <div class="toolbar-bar">
+        <div>
+          <div style="font-weight:700; font-size:16px;">Secret Developer API Keys</div>
+          <div style="font-size:12px; color:var(--text-muted);">Manage backend credentials for external SDKs and REST pipelines</div>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnCreateApiKey">Generate API Key</button>
+      </div>
+
+      <div class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Key Name</th>
+              <th>Prefix</th>
+              <th>Environment</th>
+              <th>Scope</th>
+              <th>Created</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${state.apiKeys.map(k => `
+              <tr>
+                <td style="font-weight:600;">${escapeHtml(k.name)}</td>
+                <td><code style="font-family:var(--font-mono);">${escapeHtml(k.prefix)}</code></td>
+                <td><span class="badge ${k.env === 'Production' ? 'badge-primary' : 'badge-neutral'}">${escapeHtml(k.env)}</span></td>
+                <td><span class="badge badge-success">${escapeHtml(k.scope)}</span></td>
+                <td style="font-size:12px; color:var(--text-muted);">${(k.created_at || '').slice(0, 10)}</td>
+                <td style="text-align:right;">
+                  <button class="btn btn-outline btn-sm btnRollApiKey" data-id="${k.id}">Roll</button>
+                  <button class="btn btn-danger btn-sm btnDeleteApiKey" data-id="${k.id}">Revoke</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('btnCreateApiKey').onclick = () => {
+      const body = `
+        <div class="form-group">
+          <label class="form-label">Key Name / Description:</label>
+          <input type="text" class="form-input" id="newKeyName" placeholder="e.g. Production Microservice Key">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Environment:</label>
+          <select class="form-select" id="newKeyEnv">
+            <option value="Production">Production</option>
+            <option value="Staging">Staging</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Scope:</label>
+          <select class="form-select" id="newKeyScope">
+            <option value="Full Access">Full Access</option>
+            <option value="Read & Index Only">Read & Index Only</option>
+          </select>
+        </div>
+      `;
+      const footer = `
+        <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="btnSubmitNewKey">Generate Key</button>
+      `;
+      setupGenericModal('Create Secret Key', body, footer);
+      document.getElementById('btnSubmitNewKey').onclick = async () => {
+        const name = document.getElementById('newKeyName').value.trim() || 'Developer Key';
+        const env = document.getElementById('newKeyEnv').value;
+        const scope = document.getElementById('newKeyScope').value;
+        try {
+          const res = await apiFetch('/keys', {
+            method: 'POST',
+            body: JSON.stringify({ name, env, scope })
+          });
+          closeGenericModal();
+          setupGenericModal('Save Your Secret Key', `
+            <p style="font-size:13px; margin-bottom:10px;">Please copy your secret key now. For security purposes, it will not be displayed again:</p>
+            <div style="background:var(--bg-body); padding:12px; border-radius:var(--radius-md); font-family:var(--font-mono); color:var(--success); word-break:break-all; font-weight:700;">${res.key}</div>
+          `, `<button class="btn btn-primary btn-sm" onclick="NexaApp.closeGenericModal()">Done</button>`);
+          await loadInitialData();
+          renderApiKeys(container);
+        } catch (err) {
+          showToast('Failed to create key', err.message, 'danger');
+        }
+      };
+    };
+
+    document.querySelectorAll('.btnRollApiKey').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          const res = await apiFetch(`/keys/${btn.dataset.id}/roll`, { method: 'POST' });
+          showToast('Key Rolled', `New secret: ${res.prefix}`, 'success');
+          await loadInitialData();
+          renderApiKeys(container);
+        } catch (err) {
+          showToast('Roll failed', err.message, 'danger');
+        }
+      };
+    });
+
+    document.querySelectorAll('.btnDeleteApiKey').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch(`/keys/${btn.dataset.id}`, { method: 'DELETE' });
+          showToast('Key Revoked', '', 'info');
+          await loadInitialData();
+          renderApiKeys(container);
+        } catch (err) {
+          showToast('Revoke failed', err.message, 'danger');
+        }
+      };
+    });
+  }
+
+  // =========================================================================
+  // PAGE 10: BILLING & QUOTAS
+  // =========================================================================
+  async function renderBilling(container) {
+    let billingData = { workspace: state.workspace, invoices: [] };
+    try {
+      billingData = await apiFetch('/billing');
+    } catch (e) {}
+
+    const ws = billingData.workspace || state.workspace;
+    const invoices = billingData.invoices || [];
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:20px;">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Active Plan: ${escapeHtml(ws.tier)} Tier</div>
+            <div class="card-subtitle">$${ws.plan_price || 49}/month • Billed monthly</div>
+          </div>
+          <span class="badge badge-success">● Active Subscription</span>
+        </div>
+        <div style="font-size:12.5px; margin-bottom:6px;">Tokens Consumed: <strong>${(ws.tokens_used || 0).toLocaleString()} / ${(ws.token_limit || 500000).toLocaleString()}</strong></div>
+        <div class="progress-bar-wrap" style="height:10px;"><div class="progress-bar-fill" style="width:36.8%;"></div></div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:24px;">
+        <div class="card" style="border-color:${ws.tier === 'Starter' ? 'var(--primary)' : 'var(--border-subtle)'};">
+          <div style="font-weight:700; font-size:17px;">Starter</div>
+          <div style="font-size:22px; font-weight:800; margin:6px 0;">$0</div>
+          <button class="btn btn-secondary btn-sm btnSwitchTier" data-tier="Starter" style="width:100%; margin-top:12px;">Switch to Starter</button>
+        </div>
+        <div class="card" style="border-color:${ws.tier === 'Pro' ? 'var(--primary)' : 'var(--border-subtle)'};">
+          <div style="font-weight:700; font-size:17px;">Pro</div>
+          <div style="font-size:22px; font-weight:800; margin:6px 0;">$49</div>
+          <button class="btn btn-primary btn-sm btnSwitchTier" data-tier="Pro" style="width:100%; margin-top:12px;">Switch to Pro</button>
+        </div>
+        <div class="card" style="border-color:${ws.tier === 'Enterprise' ? 'var(--primary)' : 'var(--border-subtle)'};">
+          <div style="font-weight:700; font-size:17px;">Enterprise</div>
+          <div style="font-size:22px; font-weight:800; margin:6px 0;">$299</div>
+          <button class="btn btn-secondary btn-sm btnSwitchTier" data-tier="Enterprise" style="width:100%; margin-top:12px;">Upgrade to Enterprise</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><div class="card-title">Billing Invoices</div></div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr><th>Invoice Date</th><th>Tier</th><th>Amount</th><th>Status</th><th style="text-align:right;">Receipt</th></tr>
+            </thead>
+            <tbody>
+              ${invoices.map(inv => `
+                <tr>
+                  <td>${escapeHtml(inv.invoice_date)}</td>
+                  <td>${escapeHtml(inv.plan_tier)}</td>
+                  <td><strong>${escapeHtml(inv.amount)}</strong></td>
+                  <td><span class="badge badge-success">${escapeHtml(inv.status)}</span></td>
+                  <td style="text-align:right;">
+                    <button class="btn btn-secondary btn-sm btnDownloadInvoiceReceipt" data-date="${inv.invoice_date}" data-amt="${inv.amount}">Download PDF</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.querySelectorAll('.btnSwitchTier').forEach(btn => {
+      btn.onclick = async () => {
+        const tier = btn.dataset.tier;
+        try {
+          await apiFetch('/billing/plan', { method: 'POST', body: JSON.stringify({ tier }) });
+          showToast('Subscription Updated', `Switched to ${tier} Plan`, 'success');
+          renderBilling(container);
+        } catch (err) {
+          showToast('Plan update failed', err.message, 'danger');
+        }
+      };
+    });
+
+    document.querySelectorAll('.btnDownloadInvoiceReceipt').forEach(btn => {
+      btn.onclick = () => {
+        const text = `=======================================\nNEXAAI ENTERPRISE - TAX INVOICE\n=======================================\nDate: ${btn.dataset.date}\nAmount: ${btn.dataset.amt}\nStatus: PAID IN FULL\n=======================================`;
+        downloadFile(`nexa_invoice_${btn.dataset.date}.txt`, text);
+        showToast('Receipt Downloaded', '', 'success');
+      };
+    });
+  }
+
+  // =========================================================================
+  // PAGE 11: SETTINGS
+  // =========================================================================
+  function renderSettings(container) {
+    const u = state.currentUser || { name: 'Nagaphani Sree', email: 'admin@nexa.ai', role_title: 'Platform Administrator' };
+    container.innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><div class="card-title">User Account Profile</div></div>
+          <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+            <div class="avatar-circle" style="width:48px; height:48px; font-size:16px;">
+              ${renderUserAvatar(u, 48)}
+            </div>
+            <div>
+              <div style="font-weight:700; font-size:15px;">${escapeHtml(u.name)}</div>
+              <div style="font-size:12px; color:var(--text-muted);">${escapeHtml(u.email)} • ${escapeHtml(u.role_title)}</div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Display Name:</label>
+            <input type="text" class="form-input" id="setUserName" value="${escapeHtml(u.name)}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email:</label>
+            <input type="email" class="form-input" id="setUserEmail" value="${escapeHtml(u.email)}" disabled>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnSaveProfile">Save Profile</button>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">Theme & Storage Controls</div></div>
+          <div class="form-group">
+            <label class="form-label">Theme Mode:</label>
+            <div style="display:flex; gap:8px;">
+              <button class="btn ${state.theme === 'dark' ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnSetThemeDark">Dark Mode</button>
+              <button class="btn ${state.theme === 'light' ? 'btn-primary' : 'btn-secondary'} btn-sm" id="btnSetThemeLight">Light Mode</button>
+            </div>
+          </div>
+          <div style="margin-top:20px; display:flex; flex-direction:column; gap:10px;">
+            <button class="btn btn-secondary btn-sm" id="btnExportFullBackup">Export Complete Workspace State (JSON)</button>
+            <button class="btn btn-danger btn-sm" id="btnSignOutFromSettings">Sign Out to Landing Page</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnSaveProfile').onclick = () => {
+      const name = document.getElementById('setUserName').value.trim();
+      if (name && state.currentUser) {
+        state.currentUser.name = name;
+        localStorage.setItem('nexa_user', JSON.stringify(state.currentUser));
+        updateGlobalBadges();
+        showToast('Profile Saved', '', 'success');
+      }
+    };
+
+    document.getElementById('btnSetThemeDark').onclick = () => { applyTheme('dark'); renderSettings(container); };
+    document.getElementById('btnSetThemeLight').onclick = () => { applyTheme('light'); renderSettings(container); };
+    document.getElementById('btnSignOutFromSettings').onclick = performLogout;
+
+    document.getElementById('btnExportFullBackup').onclick = () => {
+      downloadFile('nexa_workspace_backup.json', JSON.stringify(state, null, 2), 'application/json');
+      showToast('State Backup Downloaded', '', 'success');
+    };
+  }
+
+  // =========================================================================
+  // GLOBAL MODALS INITIALIZATION & EVENT BINDINGS
+  // =========================================================================
+  function initGlobalEventBindings() {
+    // 1. Landing Page Button Handlers
+    const btnLandingSignIn = document.getElementById('btnLandingSignIn');
+    const btnLandingSignUp = document.getElementById('btnLandingSignUp');
+    const btnHeroGetStarted = document.getElementById('btnHeroGetStarted');
+    const btnHeroDemoLogin = document.getElementById('btnHeroDemoLogin');
+    const authModal = document.getElementById('authModal');
+    const authTabSignIn = document.getElementById('authTabSignIn');
+    const authTabSignUp = document.getElementById('authTabSignUp');
+    const authModalTitle = document.getElementById('authModalTitle');
+    const groupAuthName = document.getElementById('groupAuthName');
+    const groupAuthRole = document.getElementById('groupAuthRole');
+    const btnSubmitAuth = document.getElementById('btnSubmitAuth');
+    const authErrorBox = document.getElementById('authErrorBox');
+
+    let isSignUpMode = false;
+
+    function setAuthMode(signUp) {
+      isSignUpMode = signUp;
+      authTabSignIn.classList.toggle('active', !signUp);
+      authTabSignUp.classList.toggle('active', signUp);
+      groupAuthName.style.display = signUp ? 'block' : 'none';
+      groupAuthRole.style.display = signUp ? 'block' : 'none';
+      authModalTitle.textContent = signUp ? 'Create NexaAI Account' : 'Sign In to NexaAI';
+      btnSubmitAuth.textContent = signUp ? 'Create Account' : 'Sign In';
+      authErrorBox.style.display = 'none';
+    }
+
+    if (authTabSignIn) authTabSignIn.onclick = () => setAuthMode(false);
+    if (authTabSignUp) authTabSignUp.onclick = () => setAuthMode(true);
+
+    if (btnLandingSignIn) {
+      btnLandingSignIn.onclick = () => {
+        setAuthMode(false);
+        openModal('authModal');
+      };
+    }
+    if (btnLandingSignUp || btnHeroGetStarted) {
+      const handler = () => {
+        setAuthMode(true);
+        openModal('authModal');
+      };
+      if (btnLandingSignUp) btnLandingSignUp.onclick = handler;
+      if (btnHeroGetStarted) btnHeroGetStarted.onclick = handler;
+    }
+    if (btnHeroDemoLogin) {
+      btnHeroDemoLogin.onclick = () => {
+        setAuthMode(false);
+        openModal('authModal');
+      };
+    }
+
+    document.querySelectorAll('.btnQuickRoleDemo').forEach(btn => {
+      btn.onclick = () => switchRoleQuickly(btn.dataset.role);
+    });
+
+    document.querySelectorAll('.btnQuickDemoAuth').forEach(btn => {
+      btn.onclick = () => performLogin(btn.dataset.email, btn.dataset.pwd);
+    });
+
+    document.getElementById('closeAuthModalBtn').onclick = () => closeModal('authModal');
+
+    btnSubmitAuth.onclick = async () => {
+      const email = document.getElementById('authInputEmail').value.trim();
+      const password = document.getElementById('authInputPassword').value.trim();
+      if (isSignUpMode) {
+        const name = document.getElementById('authInputName').value.trim();
+        const role = document.getElementById('authSelectRole').value;
+        await performRegister(name, email, password, role);
+      } else {
+        await performLogin(email, password);
+      }
+    };
+
+    // 2. Landing Live Interactive Demo
+    const demoSendBtn = document.getElementById('btnLandingDemoSend');
+    const demoInput = document.getElementById('landingDemoInput');
+    const demoOutput = document.getElementById('landingDemoOutput');
+
+    if (demoSendBtn && demoInput && demoOutput) {
+      demoSendBtn.onclick = () => {
+        const query = demoInput.value.trim();
+        if (!query) return;
+        demoInput.value = '';
+        demoOutput.innerHTML += `<div style="margin-bottom:6px;"><strong>You:</strong> ${escapeHtml(query)}</div><div style="color:var(--primary); margin-bottom:12px;"><strong>NexaAI Copilot:</strong> Querying vector knowledge embeddings... Grounded inference returned sub-30ms with 0 errors.</div>`;
+        demoOutput.scrollTop = demoOutput.scrollHeight;
+      };
+      demoInput.onkeydown = (e) => {
+        if (e.key === 'Enter') demoSendBtn.click();
+      };
+    }
+
+    // 3. Contact Form Submission
+    const contactBtn = document.getElementById('btnSubmitContact');
+    if (contactBtn) {
+      contactBtn.onclick = () => {
+        const name = document.getElementById('contactName').value.trim();
+        const email = document.getElementById('contactEmail').value.trim();
+        if (name && email) {
+          showToast('Inquiry Received', `Thank you ${name}! Our enterprise team will respond shortly.`, 'success');
+          document.getElementById('contactName').value = '';
+          document.getElementById('contactEmail').value = '';
+          document.getElementById('contactMessage').value = '';
+        } else {
+          showToast('Please provide your name and email', '', 'warning');
+        }
+      };
+    }
+
+    // 4. Role Quick Switcher Pills in App Header
+    document.querySelectorAll('.role-pill-btn').forEach(btn => {
+      btn.onclick = () => switchRoleQuickly(btn.dataset.role);
+    });
+
+    const returnBtn = document.getElementById('btnReturnToLanding');
+    if (returnBtn) returnBtn.onclick = performLogout;
+
+    // 5. Spotlight Search (Ctrl+K)
+    const searchTrigger = document.getElementById('searchTriggerBtn');
+    const commandModal = document.getElementById('commandModal');
+    const commandInput = document.getElementById('commandSearchInput');
+    const commandResults = document.getElementById('commandResultsList');
+
+    function openCommandPalette() {
+      openModal('commandModal');
+      commandInput.value = '';
+      renderCommandResults('');
+      commandInput.focus();
+    }
+
+    if (searchTrigger) searchTrigger.onclick = openCommandPalette;
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCommandPalette();
+      }
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('active'));
+      }
+    });
+
+    if (commandInput) {
+      commandInput.oninput = (e) => renderCommandResults(e.target.value.trim().toLowerCase());
+    }
+
+    function renderCommandResults(query) {
+      const results = [];
+      const pages = ['overview', 'tasks', 'team', 'documents', 'agents', 'prompts', 'chat', 'analytics', 'api', 'billing', 'settings'];
+      pages.forEach(p => {
+        if (!query || p.includes(query)) {
+          results.push({ type: 'Navigation', title: `Go to ${p.toUpperCase()}`, action: () => { closeModal('commandModal'); navigateTo(p); } });
+        }
+      });
+      state.documents.forEach(d => {
+        if (!query || d.name.toLowerCase().includes(query)) {
+          results.push({ type: 'Document', title: d.name, action: () => { closeModal('commandModal'); navigateTo('documents'); } });
+        }
+      });
+      state.agents.forEach(a => {
+        if (!query || a.name.toLowerCase().includes(query)) {
+          results.push({ type: 'AI Agent', title: a.name, action: () => { closeModal('commandModal'); navigateTo('agents'); } });
+        }
+      });
+
+      commandResults.innerHTML = results.slice(0, 8).map((r, i) => `
+        <button class="command-result-item" data-index="${i}">
+          <span style="font-weight:600; color:var(--text-main); font-size:13px;">${escapeHtml(r.title)}</span>
+          <span class="badge badge-neutral">${escapeHtml(r.type)}</span>
+        </button>
+      `).join('');
+
+      commandResults.querySelectorAll('.command-result-item').forEach((item, idx) => {
+        item.onclick = () => results[idx].action();
+      });
+    }
+
+    // 6. System Diagnostics Modal
+    const statusBtn = document.getElementById('statusPillBtn');
+    const healthModal = document.getElementById('systemHealthModal');
+    const healthBody = document.getElementById('systemHealthBody');
+
+    async function loadDiagnostics() {
+      try {
+        const diag = await apiFetch('/system/diagnostics');
+        healthBody.innerHTML = `
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:var(--bg-surface); border-radius:var(--radius-md);">
+              <span>Database Engine</span><span class="badge badge-success">SQLite (Connected)</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:var(--bg-surface); border-radius:var(--radius-md);">
+              <span>Knowledge Documents</span><strong>${diag.database_records?.documents || state.documents.length}</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:var(--bg-surface); border-radius:var(--radius-md);">
+              <span>Deployed Agents</span><strong>${diag.database_records?.agents || state.agents.length}</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:var(--bg-surface); border-radius:var(--radius-md);">
+              <span>Work Items & Tasks</span><strong>${diag.database_records?.tasks || state.tasks.length}</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:8px 12px; background:var(--bg-surface); border-radius:var(--radius-md);">
+              <span>Real-time SSE Streams</span><span class="badge badge-primary">${state.sseConnected ? 'Connected (Live)' : 'Active'}</span>
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        healthBody.innerHTML = `<p style="color:var(--danger);">Diagnostics fetch error: ${err.message}</p>`;
+      }
+    }
+
+    if (statusBtn) {
+      statusBtn.onclick = () => {
+        loadDiagnostics();
+        openModal('systemHealthModal');
+      };
+    }
+    document.getElementById('closeHealthModalBtn').onclick = () => closeModal('systemHealthModal');
+    document.getElementById('dismissHealthModalBtn').onclick = () => closeModal('systemHealthModal');
+    document.getElementById('refreshHealthBtn').onclick = () => {
+      loadDiagnostics();
+      showToast('Diagnostics Refreshed', '', 'success');
+    };
+
+    // 7. Notification Bell & Drawer
+    const notifBtn = document.getElementById('notificationBtn');
+    const notifModal = document.getElementById('notificationsModal');
+    const notifBody = document.getElementById('notificationsListBody');
+
+    function renderNotificationsList() {
+      notifBody.innerHTML = state.notifications.length ? `
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${state.notifications.map(n => `
+            <div style="padding:10px 12px; background:${n.is_read ? 'var(--bg-surface)' : 'var(--primary-light)'}; border-radius:var(--radius-md); border:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:flex-start;">
+              <div>
+                <div style="font-weight:700; font-size:12.5px; color:var(--text-main);">${escapeHtml(n.title)}</div>
+                <div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(n.message)}</div>
+                <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">${(n.created_at || 'Just now').slice(0, 19).replace('T', ' ')}</div>
+              </div>
+              ${!n.is_read ? `<button class="btn btn-outline btn-sm btnMarkSingleRead" data-id="${n.id}">Mark read</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : '<div style="text-align:center; padding:24px; color:var(--text-muted);">No notifications yet.</div>';
+
+      notifBody.querySelectorAll('.btnMarkSingleRead').forEach(b => {
+        b.onclick = async () => {
+          try {
+            await apiFetch(`/notifications/${b.dataset.id}/read`, { method: 'PUT' });
+            const item = state.notifications.find(x => x.id === b.dataset.id);
+            if (item) item.is_read = 1;
+            updateGlobalBadges();
+            renderNotificationsList();
+          } catch (e) {}
+        };
+      });
+    }
+
+    if (notifBtn) {
+      notifBtn.onclick = () => {
+        renderNotificationsList();
+        openModal('notificationsModal');
+      };
+    }
+    document.getElementById('closeNotificationsBtn').onclick = () => closeModal('notificationsModal');
+    document.getElementById('markAllReadBtn').onclick = async () => {
+      try {
+        await apiFetch('/notifications/mark-all-read', { method: 'POST' });
+        state.notifications.forEach(n => n.is_read = 1);
+        updateGlobalBadges();
+        renderNotificationsList();
+        showToast('All notifications marked as read', '', 'info');
+      } catch (e) {}
+    };
+    document.getElementById('clearNotificationsBtn').onclick = () => {
+      state.notifications = [];
+      updateGlobalBadges();
+      renderNotificationsList();
+      showToast('Notifications cleared', '', 'info');
+    };
+
+    // 8. Header Theme Toggle
+    const themeBtn = document.getElementById('themeToggleBtn');
+    if (themeBtn) {
+      themeBtn.onclick = () => {
+        const next = state.theme === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+        showToast(`${next === 'dark' ? 'Dark' : 'Light'} theme activated`, '', 'info');
+      };
+    }
+
+    // 9. Generic Modal Close
+    document.getElementById('closeGenericModalBtn').onclick = closeGenericModal;
+  }
+
+  // =========================================================================
+  // BOOT SEQUENCE
+  // =========================================================================
+  async function init() {
+    applyTheme(state.theme);
+    initGlobalEventBindings();
+
+    // Check if previously logged in
+    const savedUser = localStorage.getItem('nexa_user');
+    if (state.token && savedUser) {
+      try {
+        state.currentUser = JSON.parse(savedUser);
+        state.currentRole = state.currentUser.role || 'admin';
+        await showAuthenticatedApp();
+        return;
+      } catch (e) {}
+    }
+
+    // Default to Public Landing Page
+    showLandingPage();
+  }
+
+  window.NexaApp = {
+    state,
+    navigateTo,
+    closeGenericModal,
+    showToast,
+    switchRoleQuickly,
+    performLogout
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
