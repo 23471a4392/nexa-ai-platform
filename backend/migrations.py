@@ -72,11 +72,44 @@ def _m0004_agent_runs_table(cur) -> None:
     cur.execute("CREATE INDEX IF NOT EXISTS idx_agent_runs_agent ON agent_runs(agent_id)")
 
 
+def _m0005_workflows_tables(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS workflows (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT,
+            user_id TEXT,
+            name TEXT NOT NULL,
+            description TEXT,
+            nodes_json TEXT NOT NULL,
+            status TEXT DEFAULT 'Active',
+            runs_count INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS workflow_runs (
+            id TEXT PRIMARY KEY,
+            workflow_id TEXT NOT NULL,
+            user_id TEXT,
+            input_text TEXT,
+            status TEXT NOT NULL,
+            results_json TEXT,
+            latency_ms INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 MIGRATIONS: List[MigrationStep] = [
     ("0001_core_indexes", "Create relational lookup indexes on users, tasks, messages, notifications, and sessions", _m0001_core_indexes),
     ("0002_document_chunks_table", "Create document_chunks table for RAG vector storage", _m0002_document_chunks_table),
     ("0003_document_tags_and_version", "Add version and tags_json columns to documents", _m0003_document_tags_and_version),
     ("0004_agent_runs_table", "Create agent_runs execution history table", _m0004_agent_runs_table),
+    ("0005_workflows_tables", "Create workflows and workflow_runs orchestration tables", _m0005_workflows_tables),
 ]
 
 
