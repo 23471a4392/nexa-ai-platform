@@ -55,6 +55,7 @@ from services.doc_parser import format_size_bytes, parse_document_bytes
 from services.export_service import export_documents
 from services.pii_redactor import detect_and_redact_pii
 from services.guardrail_engine import evaluate_guardrails
+from services.knowledge_graph import build_knowledge_graph
 from services.rag_chat import build_rag_grounded_reply
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -579,6 +580,13 @@ def create_document():
         "chunks_count": chunks_count,
         "pii_redactions": pii_redactions,
     }), 201
+
+
+@app.get('/api/knowledge/graph')
+def knowledge_graph_endpoint():
+    """Return document-entity knowledge graph nodes and relationship edges."""
+    limit_docs = max(1, min(200, int(request.args.get('limit', 50))))
+    return jsonify(build_knowledge_graph(limit_docs=limit_docs))
 
 
 @app.post('/api/guardrails/check')
