@@ -294,6 +294,9 @@ def init_db():
     if cur.fetchone()[0] == 0:
         seed_default_data(conn)
 
+    from migrations import run_migrations
+    run_migrations(conn)
+
     conn.close()
 
 def seed_default_data(conn):

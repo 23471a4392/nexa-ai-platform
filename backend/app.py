@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from db import get_db, init_db, hash_password, verify_password, needs_rehash
 from diagnostics import get_system_diagnostics
+from migrations import get_migration_status, run_migrations
 from middleware.request_id import register_request_id_middleware
 from middleware.errors import register_error_handlers
 from middleware.rate_limit import register_rate_limit_middleware, rate_limiter
@@ -1142,6 +1143,13 @@ def echo_message():
         "input": data.get("message", ""),
         "status": "ok"
     })
+
+
+@app.get('/api/system/migrations')
+def system_migrations():
+    """Return applied and pending database schema migrations."""
+    run_migrations()
+    return jsonify(get_migration_status())
 
 
 @app.get('/api/rbac/permissions')
