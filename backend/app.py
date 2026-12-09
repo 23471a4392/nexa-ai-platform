@@ -16,6 +16,7 @@ from flask_cors import CORS
 sys.path.insert(0, os.path.dirname(__file__))
 
 from db import get_db, init_db, hash_password, verify_password
+from diagnostics import get_system_diagnostics
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1012,6 +1013,34 @@ def system_diagnostics():
         "memory_sync": "Active",
         "sse_subscribers": sum(len(q_list) for q_list in SSE_SUBSCRIBERS.values())
     })
+
+
+@app.get('/api/health/extended')
+@app.get('/api/system/info')
+def extended_health():
+    """Return extended runtime diagnostics and database record counts."""
+    diag = get_system_diagnostics()
+    conn = get_db()
+    cur = conn.cursor()
+    counts = {}
+    for table in ['users', 'documents', 'agents', 'prompts', 'api_keys', 'tasks', 'chats', 'notifications']:
+        cur.execute(f'SELECT COUNT(*) FROM {table}')
+        counts[table] = cur.fetchone()[0]
+    conn.close()
+    diag["store_counts"] = counts
+    return jsonify(diag)
+
+
+@app.post('/api/echo')
+def echo_message():
+    """Echo JSON payload for lightweight API connectivity diagnostics."""
+    data = request.get_json(silent=True) or {}
+    return jsonify({
+        "reply": "NexaAI received your request.",
+        "input": data.get("message", ""),
+        "status": "ok"
+    })
+
 
 @app.route('/favicon.ico')
 def favicon():

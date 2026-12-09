@@ -12,9 +12,16 @@ from datetime import datetime
 DB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'database'))
 DB_PATH = os.path.join(DB_DIR, 'nexa_platform.db')
 
+
+def get_db_path() -> str:
+    """Return active SQLite database path, honoring NEXA_DB_PATH override for isolated runs."""
+    return os.environ.get('NEXA_DB_PATH') or DB_PATH
+
+
 def get_db():
-    os.makedirs(DB_DIR, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    db_file = get_db_path()
+    os.makedirs(os.path.dirname(os.path.abspath(db_file)), exist_ok=True)
+    conn = sqlite3.connect(db_file)
     conn.row_factory = sqlite3.Row
     return conn
 
