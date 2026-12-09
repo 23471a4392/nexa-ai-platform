@@ -61,6 +61,13 @@ from services.rag_chat import build_rag_grounded_reply
 from services.agent_runner import execute_agent_task, list_agent_runs
 from services.agent_manager import clone_agent, get_agent_by_id, update_agent_config
 from services.tool_runtime import execute_tool, list_available_tools
+from services.workflow_engine import (
+    create_workflow,
+    execute_workflow,
+    get_workflow,
+    list_workflow_runs,
+    list_workflows,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -794,6 +801,54 @@ def delete_document(doc_id):
 # =========================================================================
 # AUTONOMOUS AI AGENTS ENDPOINTS
 # =========================================================================
+@app.get('/api/workflows')
+def list_workflows_endpoint():
+    return jsonify(list_workflows())
+
+
+@app.post('/api/workflows')
+def create_workflow_endpoint():
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    try:
+        wf = create_workflow(
+            name=data.get('name', 'Untitled Workflow'),
+            description=data.get('description', ''),
+            nodes=data.get('nodes', []),
+            user_id=user['id'],
+        )
+        return jsonify({"status": "success", "workflow": wf}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+
+
+@app.get('/api/workflows/<workflow_id>')
+def get_workflow_endpoint(workflow_id):
+    wf = get_workflow(workflow_id)
+    if not wf:
+        return jsonify({"error": "Workflow not found"}), 404
+    return jsonify(wf)
+
+
+@app.post('/api/workflows/<workflow_id>/run')
+def run_workflow_endpoint(workflow_id):
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    input_text = sanitize_text(data.get('input', 'Analyze workspace compliance'), max_length=1000) or 'Analyze workspace compliance'
+    result = execute_workflow(workflow_id, input_text, user['id'], user.get('name', 'Engineer'))
+    if not result:
+        return jsonify({"error": "Workflow not found"}), 404
+    return jsonify(result)
+
+
+@app.get('/api/workflows/<workflow_id>/runs')
+def list_workflow_runs_endpoint(workflow_id):
+    runs = list_workflow_runs(workflow_id)
+    if runs is None:
+        return jsonify({"error": "Workflow not found"}), 404
+    return jsonify({"workflow_id": workflow_id, "count": len(runs), "runs": runs})
+
+
 @app.get('/api/tools')
 def get_tools_endpoint():
     """List all registered autonomous agent tools and aliases."""
