@@ -53,6 +53,7 @@ from services.doc_inspector import get_document_chunks, get_document_detail, sum
 from services.doc_metadata import normalize_tags, update_document_revision, update_document_tags
 from services.doc_parser import format_size_bytes, parse_document_bytes
 from services.export_service import export_documents
+from services.rag_chat import build_rag_grounded_reply
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1128,18 +1129,19 @@ def send_chat_message(chat_id):
         return jsonify({"error": "Message text is required"}), 400
 
     now = datetime.now(timezone.utc).isoformat()
+    rag_result = build_rag_grounded_reply(user_text, model)
+    ai_text = rag_result["reply"]
+
     conn = get_db()
     cur = conn.cursor()
 
-    # Save user message
+    # Save user message and grounded AI response atomically
     user_msg_id = f"m_{uuid.uuid4().hex[:8]}"
     cur.execute('''
         INSERT INTO messages (id, chat_id, sender, text, created_at)
         VALUES (?, ?, 'user', ?, ?)
     ''', (user_msg_id, chat_id, user_text, now))
 
-    # Generate intelligent AI answer
-    ai_text = generate_backend_ai_response(user_text, model, conn)
     ai_msg_id = f"m_{uuid.uuid4().hex[:8]}"
     cur.execute('''
         INSERT INTO messages (id, chat_id, sender, text, created_at)
@@ -1156,7 +1158,9 @@ def send_chat_message(chat_id):
 
     return jsonify({
         "user_message": {"id": user_msg_id, "sender": "user", "text": user_text, "created_at": now},
-        "ai_message": {"id": ai_msg_id, "sender": "ai", "text": ai_text, "created_at": now}
+        "ai_message": {"id": ai_msg_id, "sender": "ai", "text": ai_text, "created_at": now},
+        "citations": rag_result["citations"],
+        "grounded": rag_result["grounded"],
     })
 
 def generate_backend_ai_response(prompt: str, model: str, conn) -> str:
