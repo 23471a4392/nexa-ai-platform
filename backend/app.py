@@ -35,6 +35,11 @@ from services.token_service import (
     revoke_all_user_sessions,
     list_user_sessions,
 )
+from services.apikey_service import (
+    create_api_key_record,
+    generate_api_key,
+    verify_api_key,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -671,7 +676,7 @@ def delete_prompt(prompt_id):
 def list_keys():
     conn = get_db()
     cur = conn.cursor()
-    cur.execute('SELECT id, name, prefix, env, scope, last_used, created_at FROM api_keys ORDER BY created_at DESC')
+    cur.execute('SELECT id, name, prefix, env, scope, expires_at, revoked, last_used, created_at FROM api_keys ORDER BY created_at DESC')
     keys = [dict(r) for r in cur.fetchall()]
     conn.close()
     return jsonify(keys)
@@ -680,40 +685,33 @@ def list_keys():
 def create_key():
     user = get_current_user() or {'id': 'u_admin', 'name': 'Nagaphani Sree'}
     data = request.get_json(silent=True) or {}
-    name = data.get('name', '').strip() or 'Developer Secret Key'
-    env = data.get('env', 'Production').strip()
-    scope = data.get('scope', 'Full Access').strip()
+    name = sanitize_text(data.get('name', ''), max_length=120) or 'Developer Secret Key'
+    env = validate_enum(data.get('env', 'Production'), ('Production', 'Staging', 'Development'), 'env', default='Production')
+    scope = validate_enum(
+        data.get('scope', 'Full Access'),
+        ('Full Access', 'Read & Index Only', 'Inference Only', 'Read Only'),
+        'scope',
+        default='Full Access',
+    )
+    expires_in_days = data.get('expires_in_days')
 
-    raw_hex = uuid.uuid4().hex + uuid.uuid4().hex[:8]
-    prefix_str = 'nx_live_' if env == 'Production' else 'nx_test_'
-    full_key = f"{prefix_str}{raw_hex}"
-    masked_prefix = f"{prefix_str}••••••••{full_key[-4:]}"
-    key_id = f"key_{uuid.uuid4().hex[:8]}"
-    now = datetime.now(timezone.utc).isoformat()
+    created_key = create_api_key_record(
+        user_id=user['id'],
+        name=name,
+        env=env,
+        scope=scope,
+        expires_in_days=expires_in_days,
+    )
 
     conn = get_db()
-    cur = conn.cursor()
-    cur.execute('''
-        INSERT INTO api_keys (id, workspace_id, user_id, name, key_value, prefix, env, scope, last_used, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Just now', ?)
-    ''', (key_id, 'ws_enterprise_1', user['id'], name, full_key, masked_prefix, env, scope, now))
-
     log_audit(conn, user['id'], user['name'], 'APIKEY_CREATE', f"Generated {env} API Key: {name}")
     conn.commit()
     conn.close()
 
-    return jsonify({
-        "status": "success",
-        "id": key_id,
-        "name": name,
-        "key": full_key,
-        "prefix": masked_prefix,
-        "env": env
-    }), 201
+    return jsonify({"status": "success", **created_key}), 201
 
 @app.post('/api/keys/<key_id>/roll')
 def roll_key(key_id):
-    raw_hex = uuid.uuid4().hex + uuid.uuid4().hex[:8]
     conn = get_db()
     cur = conn.cursor()
     cur.execute('SELECT env FROM api_keys WHERE id = ?', (key_id,))
@@ -722,13 +720,32 @@ def roll_key(key_id):
         conn.close()
         return jsonify({"error": "Key not found"}), 404
 
-    prefix_str = 'nx_live_' if row['env'] == 'Production' else 'nx_test_'
-    new_full = f"{prefix_str}{raw_hex}"
-    new_masked = f"{prefix_str}••••••••{new_full[-4:]}"
-    cur.execute('UPDATE api_keys SET key_value = ?, prefix = ?, last_used = "Just now" WHERE id = ?', (new_full, new_masked, key_id))
+    generated = generate_api_key(row['env'])
+    cur.execute(
+        'UPDATE api_keys SET key_value = ?, key_hash = ?, prefix = ?, last_used = "Just now" WHERE id = ?',
+        (generated['masked_prefix'], generated['key_hash'], generated['masked_prefix'], key_id),
+    )
     conn.commit()
     conn.close()
-    return jsonify({"status": "success", "key": new_full, "prefix": new_masked})
+    return jsonify({"status": "success", "key": generated['full_key'], "prefix": generated['masked_prefix']})
+
+
+@app.post('/api/keys/verify')
+def verify_key_endpoint():
+    data = request.get_json(silent=True) or {}
+    raw_key = request.headers.get('X-API-Key', '').strip() or str(data.get('key', '')).strip()
+    required_cap = data.get('capability')
+    record = verify_api_key(raw_key, required_capability=required_cap)
+    if not record:
+        return jsonify({"valid": False, "error": "Invalid, expired, or insufficient-scope API key"}), 401
+    return jsonify({
+        "valid": True,
+        "id": record["id"],
+        "name": record["name"],
+        "env": record["env"],
+        "scope": record["scope"],
+        "expires_at": record.get("expires_at"),
+    })
 
 @app.delete('/api/keys/<key_id>')
 def delete_key(key_id):
