@@ -68,6 +68,7 @@ from services.workflow_engine import (
     list_workflow_runs,
     list_workflows,
 )
+from services.prompt_engine import render_prompt_template, render_saved_prompt
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1044,6 +1045,28 @@ def create_prompt():
     conn.close()
 
     return jsonify({"status": "success", "id": prompt_id, "title": title, "variables": variables}), 201
+
+@app.post('/api/prompts/preview')
+def preview_prompt_endpoint():
+    """Render an ad-hoc prompt template with provided variables."""
+    data = request.get_json(silent=True) or {}
+    template = str(data.get('template', ''))
+    variables = data.get('variables') or {}
+    strict = bool(data.get('strict', True))
+    return jsonify(render_prompt_template(template, values=variables, strict=strict))
+
+
+@app.post('/api/prompts/<prompt_id>/render')
+def render_prompt_endpoint(prompt_id):
+    """Render a saved prompt template by ID and increment usage count."""
+    data = request.get_json(silent=True) or {}
+    variables = data.get('variables') or {}
+    strict = bool(data.get('strict', True))
+    rendered = render_saved_prompt(prompt_id, values=variables, strict=strict)
+    if not rendered:
+        return jsonify({"error": "Prompt not found"}), 404
+    return jsonify(rendered)
+
 
 @app.delete('/api/prompts/<prompt_id>')
 def delete_prompt(prompt_id):
