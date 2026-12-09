@@ -1,0 +1,125 @@
+"""Versioned SQLite schema migration runner for NexaAI."""
+from datetime import datetime, timezone
+from typing import Callable, Dict, List, Optional, Tuple
+
+from db import get_db
+
+MigrationStep = Tuple[str, str, Callable]
+
+
+def _ensure_migrations_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version TEXT PRIMARY KEY,
+            description TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+def _m0001_core_indexes(cur) -> None:
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assigned_to_user_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id)")
+
+
+def _m0002_document_chunks_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS document_chunks (
+            id TEXT PRIMARY KEY,
+            document_id TEXT NOT NULL,
+            chunk_index INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            token_count INTEGER DEFAULT 0,
+            embedding_json TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON document_chunks(document_id)")
+
+
+def _m0003_document_tags_and_version(cur) -> None:
+    cur.execute("PRAGMA table_info(documents)")
+    cols = {row[1] for row in cur.fetchall()}
+    if "version" not in cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN version INTEGER DEFAULT 1")
+    if "tags_json" not in cols:
+        cur.execute("ALTER TABLE documents ADD COLUMN tags_json TEXT DEFAULT '[]'")
+
+
+def _m0004_agent_runs_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS agent_runs (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            user_id TEXT,
+            task_input TEXT,
+            status TEXT NOT NULL,
+            latency_ms INTEGER DEFAULT 0,
+            output_text TEXT,
+            steps_json TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_agent_runs_agent ON agent_runs(agent_id)")
+
+
+MIGRATIONS: List[MigrationStep] = [
+    ("0001_core_indexes", "Create relational lookup indexes on users, tasks, messages, notifications, and sessions", _m0001_core_indexes),
+    ("0002_document_chunks_table", "Create document_chunks table for RAG vector storage", _m0002_document_chunks_table),
+    ("0003_document_tags_and_version", "Add version and tags_json columns to documents", _m0003_document_tags_and_version),
+    ("0004_agent_runs_table", "Create agent_runs execution history table", _m0004_agent_runs_table),
+]
+
+
+def run_migrations(conn=None) -> List[str]:
+    """Apply all pending SQLite schema migrations idempotently and return applied versions."""
+    owns_conn = conn is None
+    if owns_conn:
+        conn = get_db()
+    cur = conn.cursor()
+    _ensure_migrations_table(cur)
+    cur.execute("SELECT version FROM schema_migrations")
+    applied = {row[0] for row in cur.fetchall()}
+
+    newly_applied: List[str] = []
+    for version, description, fn in MIGRATIONS:
+        if version in applied:
+            continue
+        fn(cur)
+        cur.execute(
+            "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+            (version, description, datetime.now(timezone.utc).isoformat()),
+        )
+        newly_applied.append(version)
+
+    conn.commit()
+    if owns_conn:
+        conn.close()
+    return newly_applied
+
+
+def get_migration_status() -> Dict[str, object]:
+    """Return applied and pending migration records."""
+    conn = get_db()
+    cur = conn.cursor()
+    _ensure_migrations_table(cur)
+    cur.execute("SELECT version, description, applied_at FROM schema_migrations ORDER BY version ASC")
+    applied_rows = [dict(r) for r in cur.fetchall()]
+    conn.close()
+    applied_versions = {r["version"] for r in applied_rows}
+    pending = [{"version": v, "description": d} for v, d, _ in MIGRATIONS if v not in applied_versions]
+    return {
+        "applied_count": len(applied_rows),
+        "pending_count": len(pending),
+        "applied": applied_rows,
+        "pending": pending,
+    }
