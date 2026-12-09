@@ -38,12 +38,20 @@ def execute_agent_task(agent_id: str, user_id: str, user_name: str, task_input: 
     tool_outputs: List[Dict[str, Any]] = []
     for tool_name in tools[:3]:
         try:
-            args = {"query": task_input, "top_k": 2} if "Retrieval" in tool_name or "Vector" in tool_name else {"text": task_input}
+            lower_tool = tool_name.lower()
+            if "retrieval" in lower_tool or "vector" in lower_tool or "search" in lower_tool:
+                args = {"query": task_input, "top_k": 2}
+            elif "calculator" in lower_tool:
+                args = {"expression": task_input}
+            elif "json" in lower_tool:
+                args = {"payload": task_input}
+            else:
+                args = {"text": task_input}
             res = execute_tool(tool_name, args)
             tool_outputs.append(res)
             steps.append({"step": f"tool:{tool_name}", "status": "ok", "latency_ms": res["latency_ms"], "output": res["output"]})
-        except KeyError:
-            steps.append({"step": f"tool:{tool_name}", "status": "skipped", "reason": "external_connector_stub"})
+        except (KeyError, ValueError, SyntaxError, ZeroDivisionError, json.JSONDecodeError) as exc:
+            steps.append({"step": f"tool:{tool_name}", "status": "skipped", "reason": str(exc)})
 
     elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
     now = datetime.now(timezone.utc).isoformat()
