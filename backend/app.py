@@ -20,6 +20,13 @@ from diagnostics import get_system_diagnostics
 from middleware.request_id import register_request_id_middleware
 from middleware.errors import register_error_handlers
 from middleware.rate_limit import register_rate_limit_middleware, rate_limiter
+from utils.validators import (
+    sanitize_text,
+    validate_email,
+    validate_enum,
+    validate_non_empty_str,
+    validate_password_strength,
+)
 from services.token_service import (
     issue_session_token,
     validate_session_token,
@@ -130,13 +137,21 @@ def serve_static(path):
 @app.post('/api/auth/register')
 def auth_register():
     data = request.get_json(silent=True) or {}
-    email = data.get('email', '').strip().lower()
-    password = data.get('password', '').strip()
-    name = data.get('name', '').strip()
-    role = data.get('role', 'member').strip()
-
-    if not email or not password or not name:
+    email_raw = (data.get('email') or '').strip().lower()
+    password_raw = (data.get('password') or '').strip()
+    name_raw = (data.get('name') or '').strip()
+    if not email_raw or not password_raw or not name_raw:
         return jsonify({"error": "Name, email, and password are required"}), 400
+
+    email = validate_email(email_raw)
+    password = validate_password_strength(password_raw)
+    name = validate_non_empty_str(name_raw, 'name', max_length=120)
+    role = validate_enum(
+        data.get('role', 'member'),
+        ('admin', 'engineer', 'knowledge_manager', 'operator', 'member'),
+        'role',
+        default='member',
+    )
 
     conn = get_db()
     cur = conn.cursor()
@@ -762,11 +777,16 @@ def list_tasks():
 def create_task():
     user = get_current_user() or {'id': 'u_admin', 'name': 'Nagaphani Sree', 'role': 'admin'}
     data = request.get_json(silent=True) or {}
-    title = data.get('title', '').strip()
-    description = data.get('description', '').strip()
-    assigned_to = data.get('assigned_to_user_id', '')
-    priority = data.get('priority', 'Medium')
-    target_role = data.get('target_role', 'member')
+    title = sanitize_text(data.get('title', ''), max_length=200)
+    description = sanitize_text(data.get('description', ''), max_length=2000)
+    assigned_to = sanitize_text(data.get('assigned_to_user_id', ''), max_length=64)
+    priority = validate_enum(data.get('priority', 'Medium'), ('Low', 'Medium', 'High', 'Critical'), 'priority', default='Medium')
+    target_role = validate_enum(
+        data.get('target_role', 'member'),
+        ('admin', 'engineer', 'knowledge_manager', 'operator', 'member'),
+        'target_role',
+        default='member',
+    )
 
     if not title:
         return jsonify({"error": "Task title is required"}), 400
