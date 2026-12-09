@@ -20,6 +20,7 @@ from diagnostics import get_system_diagnostics
 from middleware.request_id import register_request_id_middleware
 from middleware.errors import register_error_handlers
 from middleware.rate_limit import register_rate_limit_middleware, rate_limiter
+from middleware.security_headers import register_security_headers_middleware
 from utils.validators import (
     sanitize_text,
     validate_email,
@@ -40,6 +41,7 @@ app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
 register_request_id_middleware(app)
 register_rate_limit_middleware(app)
+register_security_headers_middleware(app)
 register_error_handlers(app)
 
 # In-memory simple token map for active sessions: { token: user_id }
