@@ -40,6 +40,11 @@ from services.apikey_service import (
     generate_api_key,
     verify_api_key,
 )
+from services.rbac_service import (
+    enforce_permission,
+    get_rbac_matrix,
+    get_role_permissions,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -507,7 +512,8 @@ def reindex_document(doc_id):
 
 @app.delete('/api/documents/<doc_id>')
 def delete_document(doc_id):
-    user = get_current_user() or {'id': 'u_km', 'name': 'Knowledge Specialist'}
+    user = get_current_user() or {'id': 'u_km', 'name': 'Knowledge Specialist', 'role': 'knowledge_manager'}
+    enforce_permission(user, 'documents:delete')
     conn = get_db()
     cur = conn.cursor()
     cur.execute('SELECT name FROM documents WHERE id = ?', (doc_id,))
@@ -1065,6 +1071,8 @@ def get_billing_info():
 
 @app.post('/api/billing/plan')
 def update_billing_plan():
+    user = get_current_user()
+    enforce_permission(user, 'billing:manage')
     data = request.get_json(silent=True) or {}
     tier = data.get('tier', 'Pro')
     limits = {'Starter': 50000, 'Pro': 500000, 'Enterprise': 5000000}
@@ -1133,6 +1141,21 @@ def echo_message():
         "reply": "NexaAI received your request.",
         "input": data.get("message", ""),
         "status": "ok"
+    })
+
+
+@app.get('/api/rbac/permissions')
+def rbac_permissions():
+    """Return current user's RBAC permissions and full role matrix."""
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    role = user.get('role', 'member')
+    return jsonify({
+        "user_id": user['id'],
+        "role": role,
+        "permissions": get_role_permissions(role),
+        "matrix": get_rbac_matrix(),
     })
 
 
