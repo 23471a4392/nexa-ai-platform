@@ -46,6 +46,7 @@ from services.rbac_service import (
     get_rbac_matrix,
     get_role_permissions,
 )
+from services.chunker import persist_document_chunks
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -467,7 +468,6 @@ def create_document():
 
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"
     vectors_count = int(len(content) * 1.8) + 120
-    chunks_count = max(1, int(len(content) / 250))
     now = datetime.now(timezone.utc).isoformat()
 
     conn = get_db()
@@ -475,9 +475,17 @@ def create_document():
     cur.execute('''
         INSERT INTO documents (id, workspace_id, user_id, name, doc_type, size_bytes, vectors_count, chunks_count, status, content, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (doc_id, 'ws_enterprise_1', user['id'], name, doc_type, size_bytes, vectors_count, chunks_count, 'Indexed', content, now))
+    ''', (doc_id, 'ws_enterprise_1', user['id'], name, doc_type, size_bytes, vectors_count, 0, 'Indexed', content, now))
+    conn.commit()
+    conn.close()
 
-    log_audit(conn, user['id'], user['name'], 'DOCUMENT_INDEX', f"Uploaded and indexed {name} ({vectors_count} vectors)")
+    persisted_chunks = persist_document_chunks(doc_id, content)
+    chunks_count = len(persisted_chunks)
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('UPDATE documents SET chunks_count = ? WHERE id = ?', (chunks_count, doc_id))
+    log_audit(conn, user['id'], user['name'], 'DOCUMENT_INDEX', f"Uploaded and indexed {name} ({vectors_count} vectors, {chunks_count} chunks)")
     create_notification(conn, 'all', user['id'], 'Document Ingested', f"{name} is indexed and accessible for RAG.", 'success')
     conn.commit()
     conn.close()
@@ -504,12 +512,20 @@ def reindex_document(doc_id):
 
     new_vectors = int(doc['vectors_count'] * 1.05) + 10
     now = datetime.now(timezone.utc).isoformat()
-    cur.execute('UPDATE documents SET vectors_count = ?, created_at = ? WHERE id = ?', (new_vectors, now, doc_id))
+    conn.close()
+    persisted_chunks = persist_document_chunks(doc_id, doc['content'] or '')
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        'UPDATE documents SET vectors_count = ?, chunks_count = ?, created_at = ? WHERE id = ?',
+        (new_vectors, len(persisted_chunks), now, doc_id),
+    )
     log_audit(conn, user['id'], user['name'], 'DOCUMENT_REINDEX', f"Re-indexed {doc['name']} ({new_vectors} vectors)")
     conn.commit()
     conn.close()
 
-    return jsonify({"status": "success", "vectors_count": new_vectors})
+    return jsonify({"status": "success", "vectors_count": new_vectors, "chunks_count": len(persisted_chunks)})
 
 @app.delete('/api/documents/<doc_id>')
 def delete_document(doc_id):
