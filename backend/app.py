@@ -69,6 +69,7 @@ from services.workflow_engine import (
     list_workflows,
 )
 from services.prompt_engine import render_prompt_template, render_saved_prompt
+from services.prompt_versions import diff_prompt_versions, list_prompt_versions, record_prompt_version
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1043,8 +1044,44 @@ def create_prompt():
     ''', (prompt_id, 'ws_enterprise_1', user['id'], title, category, template, json.dumps(variables), user['name'], now))
     conn.commit()
     conn.close()
+    record_prompt_version(prompt_id, template, user['name'], commit_note='Initial version', update_main_prompt=False)
 
     return jsonify({"status": "success", "id": prompt_id, "title": title, "variables": variables}), 201
+
+
+@app.put('/api/prompts/<prompt_id>')
+def update_prompt_endpoint(prompt_id):
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    template = str(data.get('template', '')).strip()
+    if not template:
+        return jsonify({"error": "Updated template is required"}), 400
+    commit_note = sanitize_text(data.get('commit_note', 'Updated template'), max_length=200) or 'Updated template'
+    ver = record_prompt_version(prompt_id, template, user.get('name', 'Engineer'), commit_note=commit_note)
+    if not ver:
+        return jsonify({"error": "Prompt not found"}), 404
+    return jsonify({"status": "success", "version": ver})
+
+
+@app.get('/api/prompts/<prompt_id>/versions')
+def get_prompt_versions_endpoint(prompt_id):
+    versions = list_prompt_versions(prompt_id)
+    if versions is None:
+        return jsonify({"error": "Prompt not found"}), 404
+    return jsonify({"prompt_id": prompt_id, "count": len(versions), "versions": versions})
+
+
+@app.get('/api/prompts/<prompt_id>/diff')
+def diff_prompt_versions_endpoint(prompt_id):
+    v1 = int(request.args.get('v1', 1))
+    v2 = int(request.args.get('v2', 2))
+    try:
+        diff = diff_prompt_versions(prompt_id, v1, v2)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+    if diff is None:
+        return jsonify({"error": "Prompt not found"}), 404
+    return jsonify(diff)
 
 @app.post('/api/prompts/preview')
 def preview_prompt_endpoint():
