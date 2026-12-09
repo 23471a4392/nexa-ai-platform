@@ -9,7 +9,7 @@ import uuid
 import queue
 import threading
 from datetime import datetime, timezone
-from flask import Flask, jsonify, request, send_from_directory, Response
+from flask import Flask, abort, jsonify, request, send_from_directory, Response
 from flask_cors import CORS
 
 # Add backend directory to sys.path
@@ -17,10 +17,14 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from db import get_db, init_db, hash_password, verify_password
 from diagnostics import get_system_diagnostics
+from middleware.request_id import register_request_id_middleware
+from middleware.errors import register_error_handlers
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
 CORS(app)
+register_request_id_middleware(app)
+register_error_handlers(app)
 
 # In-memory simple token map for active sessions: { token: user_id }
 SESSIONS = {}
@@ -102,6 +106,8 @@ def serve_index():
 
 @app.route('/<path:path>')
 def serve_static(path):
+    if path == 'api' or path.startswith('api/'):
+        abort(404)
     return send_from_directory(FRONTEND_DIR, path)
 
 # =========================================================================
