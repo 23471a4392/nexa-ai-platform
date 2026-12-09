@@ -58,6 +58,7 @@ from services.guardrail_engine import evaluate_guardrails
 from services.knowledge_graph import build_knowledge_graph
 from services.query_cache import rag_query_cache
 from services.rag_chat import build_rag_grounded_reply
+from services.agent_runner import execute_agent_task, list_agent_runs
 from services.tool_runtime import execute_tool, list_available_tools
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -875,28 +876,31 @@ def toggle_agent(agent_id):
 def run_agent(agent_id):
     user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
     data = request.get_json(silent=True) or {}
-    task_input = data.get('task', 'Default execution task')
+    task_input = sanitize_text(data.get('task', 'Default execution task'), max_length=1000) or 'Default execution task'
+
+    outcome = execute_agent_task(agent_id, user['id'], user.get('name', 'Engineer'), task_input)
+    if outcome.get("not_found"):
+        return jsonify({"error": "Agent not found"}), 404
+    if outcome.get("paused"):
+        return jsonify({"error": f"Agent '{outcome['agent']}' is paused and cannot run"}), 409
+    if outcome.get("blocked"):
+        return jsonify({"error": "Agent task blocked by guardrails", "guardrail": outcome["guardrail"]}), 400
 
     conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT * FROM agents WHERE id = ?', (agent_id,))
-    agent = cur.fetchone()
-    if not agent:
-        conn.close()
-        return jsonify({"error": "Agent not found"}), 404
-
-    cur.execute('UPDATE agents SET executions_count = executions_count + 1, last_run = "Just now" WHERE id = ?', (agent_id,))
-    log_audit(conn, user['id'], user['name'], 'AGENT_EXECUTE', f"Executed agent {agent['name']}: {task_input}")
+    log_audit(conn, user['id'], user.get('name', 'Engineer'), 'AGENT_EXECUTE', f"Executed agent {outcome['agent']}: {task_input}")
     conn.commit()
     conn.close()
 
-    return jsonify({
-        "status": "completed",
-        "agent": agent['name'],
-        "task": task_input,
-        "latency_ms": 420,
-        "result": f"Successfully completed: {task_input}. Verified 0 errors."
-    })
+    return jsonify(outcome)
+
+
+@app.get('/api/agents/<agent_id>/runs')
+def get_agent_runs_endpoint(agent_id):
+    limit = int(request.args.get('limit', 20))
+    runs = list_agent_runs(agent_id, limit=limit)
+    if runs is None:
+        return jsonify({"error": "Agent not found"}), 404
+    return jsonify({"agent_id": agent_id, "count": len(runs), "runs": runs})
 
 @app.delete('/api/agents/<agent_id>')
 def delete_agent(agent_id):
