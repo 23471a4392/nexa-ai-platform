@@ -58,6 +58,7 @@ from services.guardrail_engine import evaluate_guardrails
 from services.knowledge_graph import build_knowledge_graph
 from services.query_cache import rag_query_cache
 from services.rag_chat import build_rag_grounded_reply
+from services.tool_runtime import execute_tool, list_available_tools
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -791,6 +792,29 @@ def delete_document(doc_id):
 # =========================================================================
 # AUTONOMOUS AI AGENTS ENDPOINTS
 # =========================================================================
+@app.get('/api/tools')
+def get_tools_endpoint():
+    """List all registered autonomous agent tools and aliases."""
+    return jsonify({"tools": list_available_tools()})
+
+
+@app.post('/api/tools/execute')
+def execute_tool_endpoint():
+    """Execute a sandboxed agent tool by name or alias."""
+    data = request.get_json(silent=True) or {}
+    tool_name = str(data.get('tool', '')).strip()
+    args = data.get('args') or {}
+    if not tool_name:
+        return jsonify({"error": "Tool name is required"}), 400
+    try:
+        result = execute_tool(tool_name, args)
+        return jsonify(result)
+    except KeyError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except (ValueError, json.JSONDecodeError, ZeroDivisionError) as exc:
+        return jsonify({"error": f"Tool execution error: {exc}"}), 422
+
+
 @app.get('/api/agents')
 def list_agents():
     conn = get_db()
