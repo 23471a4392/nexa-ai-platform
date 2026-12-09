@@ -19,6 +19,13 @@ from db import get_db, init_db, hash_password, verify_password, needs_rehash
 from diagnostics import get_system_diagnostics
 from middleware.request_id import register_request_id_middleware
 from middleware.errors import register_error_handlers
+from services.token_service import (
+    issue_session_token,
+    validate_session_token,
+    revoke_session_token,
+    revoke_all_user_sessions,
+    list_user_sessions,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -54,9 +61,14 @@ def get_current_user():
         token = auth_header[7:].strip()
     elif 'token' in request.args:
         token = request.args['token']
-    
-    user_id = SESSIONS.get(token)
+
+    user_id = validate_session_token(token) if token else None
+    if not user_id and token:
+        user_id = SESSIONS.get(token)
     if not user_id:
+        # If an explicit invalid Bearer token was presented, do not fall back to default admin
+        if token:
+            return None
         # Fallback: if no token provided, look up header X-User-Id or return default admin
         user_id = request.headers.get('X-User-Id', 'u_admin')
     
@@ -157,12 +169,18 @@ def auth_register():
     conn.commit()
     conn.close()
 
-    token = f"token_{uuid.uuid4().hex}"
+    session_info = issue_session_token(
+        user_id,
+        ip_address=request.remote_addr or '',
+        user_agent=request.headers.get('User-Agent', ''),
+    )
+    token = session_info['token']
     SESSIONS[token] = user_id
 
     return jsonify({
         "status": "success",
         "token": token,
+        "expires_at": session_info['expires_at'],
         "user": {
             "id": user_id,
             "email": email,
@@ -197,12 +215,18 @@ def auth_login():
         conn.commit()
     conn.close()
 
-    token = f"token_{uuid.uuid4().hex}"
+    session_info = issue_session_token(
+        user['id'],
+        ip_address=request.remote_addr or '',
+        user_agent=request.headers.get('User-Agent', ''),
+    )
+    token = session_info['token']
     SESSIONS[token] = user['id']
 
     return jsonify({
         "status": "success",
         "token": token,
+        "expires_at": session_info['expires_at'],
         "user": {
             "id": user['id'],
             "email": user['email'],
@@ -237,7 +261,25 @@ def auth_logout():
     if auth_header.startswith('Bearer '):
         token = auth_header[7:].strip()
         SESSIONS.pop(token, None)
+        revoke_session_token(token)
     return jsonify({"status": "logged_out"})
+
+
+@app.get('/api/auth/sessions')
+def auth_sessions():
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({"sessions": list_user_sessions(user['id'])})
+
+
+@app.post('/api/auth/revoke-all')
+def auth_revoke_all():
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    revoked_count = revoke_all_user_sessions(user['id'])
+    return jsonify({"status": "success", "revoked_count": revoked_count})
 
 # =========================================================================
 # USERS & TEAM ENDPOINTS
