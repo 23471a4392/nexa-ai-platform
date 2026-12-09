@@ -90,6 +90,26 @@ def _m0006_prompt_versions_table(cur) -> None:
     cur.execute("CREATE INDEX IF NOT EXISTS idx_prompt_versions_pid ON prompt_versions(prompt_id)")
 
 
+def _m0007_evaluations_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS evaluations (
+            id TEXT PRIMARY KEY,
+            prompt_id TEXT,
+            model TEXT NOT NULL,
+            test_cases_count INTEGER NOT NULL,
+            passed_count INTEGER NOT NULL,
+            avg_score REAL NOT NULL,
+            avg_latency_ms REAL NOT NULL,
+            total_tokens INTEGER NOT NULL,
+            results_json TEXT NOT NULL,
+            created_by TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -129,6 +149,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0004_agent_runs_table", "Create agent_runs execution history table", _m0004_agent_runs_table),
     ("0005_workflows_tables", "Create workflows and workflow_runs orchestration tables", _m0005_workflows_tables),
     ("0006_prompt_versions_table", "Create prompt_versions history table", _m0006_prompt_versions_table),
+    ("0007_evaluations_table", "Create evaluations benchmark matrix table", _m0007_evaluations_table),
 ]
 
 

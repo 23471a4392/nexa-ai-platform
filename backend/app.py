@@ -70,6 +70,7 @@ from services.workflow_engine import (
 )
 from services.prompt_engine import render_prompt_template, render_saved_prompt
 from services.prompt_versions import diff_prompt_versions, list_prompt_versions, record_prompt_version
+from services.eval_engine import list_evaluations, run_evaluation_suite
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1103,6 +1104,32 @@ def render_prompt_endpoint(prompt_id):
     if not rendered:
         return jsonify({"error": "Prompt not found"}), 404
     return jsonify(rendered)
+
+
+@app.get('/api/evaluations')
+def list_evaluations_endpoint():
+    limit = int(request.args.get('limit', 20))
+    return jsonify(list_evaluations(limit=limit))
+
+
+@app.post('/api/evaluations')
+def run_evaluation_endpoint():
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    try:
+        scorecard = run_evaluation_suite(
+            cases=data.get('cases', []),
+            model=data.get('model', 'Nexa Reasoner Pro'),
+            prompt_id=data.get('prompt_id'),
+            template=data.get('template'),
+            user_id=user['id'],
+            pass_threshold=float(data.get('pass_threshold', 0.6)),
+        )
+        return jsonify({"status": "success", "evaluation": scorecard}), 201
+    except LookupError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
 
 
 @app.delete('/api/prompts/<prompt_id>')
