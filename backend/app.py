@@ -59,6 +59,7 @@ from services.knowledge_graph import build_knowledge_graph
 from services.query_cache import rag_query_cache
 from services.rag_chat import build_rag_grounded_reply
 from services.agent_runner import execute_agent_task, list_agent_runs
+from services.agent_manager import clone_agent, get_agent_by_id, update_agent_config
 from services.tool_runtime import execute_tool, list_available_tools
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -855,6 +856,42 @@ def create_agent():
     conn.close()
 
     return jsonify({"status": "success", "id": agent_id, "name": name}), 201
+
+@app.get('/api/agents/<agent_id>')
+def get_agent_detail_endpoint(agent_id):
+    agent = get_agent_by_id(agent_id)
+    if not agent:
+        return jsonify({"error": "Agent not found"}), 404
+    return jsonify(agent)
+
+
+@app.route('/api/agents/<agent_id>', methods=['PUT', 'PATCH'])
+def update_agent_endpoint(agent_id):
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    updated = update_agent_config(agent_id, data)
+    if not updated:
+        return jsonify({"error": "Agent not found"}), 404
+    conn = get_db()
+    log_audit(conn, user['id'], user.get('name', 'Engineer'), 'AGENT_UPDATE', f"Updated agent {updated['name']}")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "agent": updated})
+
+
+@app.post('/api/agents/<agent_id>/clone')
+def clone_agent_endpoint(agent_id):
+    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
+    data = request.get_json(silent=True) or {}
+    cloned = clone_agent(agent_id, user['id'], new_name=data.get('name'))
+    if not cloned:
+        return jsonify({"error": "Agent not found"}), 404
+    conn = get_db()
+    log_audit(conn, user['id'], user.get('name', 'Engineer'), 'AGENT_CLONE', f"Cloned agent {agent_id} as {cloned['name']}")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "agent": cloned}), 201
+
 
 @app.post('/api/agents/<agent_id>/toggle')
 def toggle_agent(agent_id):

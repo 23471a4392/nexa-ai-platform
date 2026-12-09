@@ -40,7 +40,10 @@ def _tool_calculator(args: Dict[str, Any]) -> Dict[str, Any]:
     expr = str(args.get("expression", "")).strip()
     if not expr or len(expr) > 120:
         raise ValueError("Expression must be 1-120 characters")
-    parsed = ast.parse(expr, mode="eval")
+    try:
+        parsed = ast.parse(expr, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"Invalid arithmetic expression: {exc.msg}") from exc
     value = _safe_eval_ast(parsed.body)
     return {"expression": expr, "result": value}
 
