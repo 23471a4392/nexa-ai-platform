@@ -203,6 +203,22 @@ def _m0013_users_is_active_column(cur) -> None:
         cur.execute("ALTER TABLE users ADD COLUMN is_active INTEGER DEFAULT 1")
 
 
+def _m0014_task_comments_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS task_comments (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            author_name TEXT NOT NULL,
+            body TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_task_comments_tid ON task_comments(task_id)")
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -249,6 +265,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0011_scheduled_jobs_table", "Create scheduled_jobs cron queue table", _m0011_scheduled_jobs_table),
     ("0012_installed_plugins_table", "Create installed_plugins marketplace state table", _m0012_installed_plugins_table),
     ("0013_users_is_active_column", "Add is_active status column to users table", _m0013_users_is_active_column),
+    ("0014_task_comments_table", "Create task_comments table for task collaboration", _m0014_task_comments_table),
 ]
 
 
