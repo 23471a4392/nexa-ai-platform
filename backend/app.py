@@ -101,6 +101,7 @@ from services.analytics_service import get_model_usage_breakdown, get_timeseries
 from services.audit_service import export_audit_logs, query_audit_logs
 from services.team_service import deactivate_member, get_safe_user, update_member_role, update_own_profile
 from services.task_service import add_task_comment, get_task_detail, list_task_comments, update_task_fields
+from services.notification_service import clear_user_notifications, delete_notification, get_unread_count
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1780,6 +1781,27 @@ def mark_all_notifications_read():
     conn.commit()
     conn.close()
     return jsonify({"status": "success"})
+
+@app.get('/api/notifications/unread-count')
+def unread_notifications_count_endpoint():
+    user = get_current_user() or {'id': 'u_admin'}
+    return jsonify({"user_id": user['id'], "unread_count": get_unread_count(user['id'])})
+
+
+@app.post('/api/notifications/clear')
+def clear_notifications_endpoint():
+    user = get_current_user() or {'id': 'u_admin'}
+    res = clear_user_notifications(user['id'])
+    return jsonify({"status": "success", **res})
+
+
+@app.delete('/api/notifications/<notif_id>')
+def delete_notification_endpoint(notif_id):
+    user = get_current_user() or {'id': 'u_admin'}
+    if not delete_notification(notif_id, user['id']):
+        return jsonify({"error": "Notification not found"}), 404
+    return jsonify({"status": "success", "deleted": notif_id})
+
 
 @app.get('/api/notifications/stream')
 def sse_notification_stream():
