@@ -73,6 +73,7 @@ from services.prompt_versions import diff_prompt_versions, list_prompt_versions,
 from services.eval_engine import list_evaluations, run_evaluation_suite
 from services.model_registry import estimate_inference_cost, get_model, list_models
 from services.inference_router import run_completion
+from services.chat_manager import export_chat_transcript, search_chat_messages, update_chat_metadata
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1389,15 +1390,57 @@ def list_chats():
     user = get_current_user() or {'id': 'u_admin'}
     conn = get_db()
     cur = conn.cursor()
-    cur.execute('SELECT * FROM chats WHERE user_id = ? ORDER BY updated_at DESC', (user['id'],))
+    cur.execute('SELECT * FROM chats WHERE user_id = ? ORDER BY COALESCE(pinned, 0) DESC, updated_at DESC', (user['id'],))
     chats = []
     for r in cur.fetchall():
         chat_dict = dict(r)
+        chat_dict['pinned'] = bool(chat_dict.get('pinned'))
         cur.execute('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at ASC', (chat_dict['id'],))
         chat_dict['messages'] = [dict(m) for m in cur.fetchall()]
         chats.append(chat_dict)
     conn.close()
     return jsonify(chats)
+
+
+@app.get('/api/chats/search')
+def search_chats_endpoint():
+    user = get_current_user() or {'id': 'u_admin'}
+    q = request.args.get('q', '').strip()
+    if not q:
+        return jsonify({"error": "Search query 'q' is required"}), 400
+    hits = search_chat_messages(user['id'], q)
+    return jsonify({"query": q, "count": len(hits), "results": hits})
+
+
+@app.patch('/api/chats/<chat_id>')
+def patch_chat_endpoint(chat_id):
+    data = request.get_json(silent=True) or {}
+    updated = update_chat_metadata(
+        chat_id,
+        title=data.get('title'),
+        pinned=data.get('pinned'),
+        model=data.get('model'),
+    )
+    if not updated:
+        return jsonify({"error": "Chat not found"}), 404
+    return jsonify({"status": "success", "chat": updated})
+
+
+@app.get('/api/chats/<chat_id>/export')
+def export_chat_endpoint(chat_id):
+    fmt = request.args.get('format', 'markdown')
+    try:
+        exported = export_chat_transcript(chat_id, fmt=fmt)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    if not exported:
+        return jsonify({"error": "Chat not found"}), 404
+    payload, mimetype, filename = exported
+    return Response(
+        payload,
+        mimetype=mimetype,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 @app.post('/api/chats')
 def create_chat():
