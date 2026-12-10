@@ -182,6 +182,20 @@ def _m0011_scheduled_jobs_table(cur) -> None:
     )
 
 
+def _m0012_installed_plugins_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS installed_plugins (
+            plugin_id TEXT PRIMARY KEY,
+            enabled INTEGER DEFAULT 1,
+            config_json TEXT,
+            installed_by TEXT,
+            installed_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -226,6 +240,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0009_message_feedback_table", "Create message_feedback table for AI response ratings", _m0009_message_feedback_table),
     ("0010_webhooks_tables", "Create webhooks and webhook_deliveries tables", _m0010_webhooks_tables),
     ("0011_scheduled_jobs_table", "Create scheduled_jobs cron queue table", _m0011_scheduled_jobs_table),
+    ("0012_installed_plugins_table", "Create installed_plugins marketplace state table", _m0012_installed_plugins_table),
 ]
 
 
