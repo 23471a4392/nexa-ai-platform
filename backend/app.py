@@ -97,6 +97,7 @@ from services.marketplace_service import (
 )
 from services.quota_service import check_resource_quota, check_token_quota, get_quota_status
 from services.billing_service import calculate_metered_bill, export_invoices_csv, generate_invoice
+from services.analytics_service import get_model_usage_breakdown, get_timeseries_analytics
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -471,6 +472,17 @@ def get_dashboard():
         },
         "user_role": user['role']
     })
+
+@app.get('/api/analytics/timeseries')
+def analytics_timeseries_endpoint():
+    tf = request.args.get('timeframe', '30d')
+    return jsonify(get_timeseries_analytics(timeframe=tf))
+
+
+@app.get('/api/analytics/models')
+def analytics_models_endpoint():
+    return jsonify(get_model_usage_breakdown())
+
 
 @app.get('/api/audit-logs')
 def get_audit_logs():
