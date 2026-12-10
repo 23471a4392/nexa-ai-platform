@@ -72,6 +72,7 @@ from services.prompt_engine import render_prompt_template, render_saved_prompt
 from services.prompt_versions import diff_prompt_versions, list_prompt_versions, record_prompt_version
 from services.eval_engine import list_evaluations, run_evaluation_suite
 from services.model_registry import estimate_inference_cost, get_model, list_models
+from services.inference_router import run_completion
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1105,6 +1106,20 @@ def render_prompt_endpoint(prompt_id):
     if not rendered:
         return jsonify({"error": "Prompt not found"}), 404
     return jsonify(rendered)
+
+
+@app.post('/api/inference/complete')
+def inference_complete_endpoint():
+    """Execute a structured chat/RAG completion with model validation and token metering."""
+    data = request.get_json(silent=True) or {}
+    result = run_completion(
+        prompt=str(data.get('prompt', data.get('query', ''))),
+        model_name=str(data.get('model', 'Nexa Reasoner Pro')),
+        use_rag=bool(data.get('use_rag', True)),
+        max_tokens=int(data.get('max_tokens', 1024)),
+        temperature=float(data.get('temperature', 0.3)),
+    )
+    return jsonify(result)
 
 
 @app.get('/api/models')
