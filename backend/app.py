@@ -71,6 +71,7 @@ from services.workflow_engine import (
 from services.prompt_engine import render_prompt_template, render_saved_prompt
 from services.prompt_versions import diff_prompt_versions, list_prompt_versions, record_prompt_version
 from services.eval_engine import list_evaluations, run_evaluation_suite
+from services.model_registry import estimate_inference_cost, get_model, list_models
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1104,6 +1105,31 @@ def render_prompt_endpoint(prompt_id):
     if not rendered:
         return jsonify({"error": "Prompt not found"}), 404
     return jsonify(rendered)
+
+
+@app.get('/api/models')
+def list_models_endpoint():
+    """List registered AI models with optional capability filter."""
+    cap = request.args.get('capability')
+    models = list_models(capability=cap)
+    return jsonify({"count": len(models), "models": models})
+
+
+@app.get('/api/models/<model_id>')
+def get_model_endpoint(model_id):
+    model = get_model(model_id)
+    if not model:
+        return jsonify({"error": "Model not found"}), 404
+    return jsonify(model)
+
+
+@app.post('/api/models/estimate-cost')
+def estimate_model_cost_endpoint():
+    data = request.get_json(silent=True) or {}
+    model_id = str(data.get('model', 'Nexa Reasoner Pro'))
+    in_tok = int(data.get('input_tokens', 0))
+    out_tok = int(data.get('output_tokens', 0))
+    return jsonify(estimate_inference_cost(model_id, in_tok, out_tok))
 
 
 @app.get('/api/evaluations')
