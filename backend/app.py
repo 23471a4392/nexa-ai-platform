@@ -95,6 +95,7 @@ from services.marketplace_service import (
     toggle_plugin,
     uninstall_plugin,
 )
+from services.quota_service import check_resource_quota, check_token_quota, get_quota_status
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1133,6 +1134,7 @@ def render_prompt_endpoint(prompt_id):
 @app.post('/api/inference/complete')
 def inference_complete_endpoint():
     """Execute a structured chat/RAG completion with model validation and token metering."""
+    check_token_quota()
     data = request.get_json(silent=True) or {}
     result = run_completion(
         prompt=str(data.get('prompt', data.get('query', ''))),
@@ -1667,6 +1669,12 @@ def sse_notification_stream():
 # =========================================================================
 # BILLING & INVOICES
 # =========================================================================
+@app.get('/api/quotas/status')
+def quota_status_endpoint():
+    """Return workspace token, agent, and document quota utilization."""
+    return jsonify(get_quota_status())
+
+
 @app.get('/api/billing')
 def get_billing_info():
     conn = get_db()
