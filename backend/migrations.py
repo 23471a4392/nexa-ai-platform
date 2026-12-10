@@ -117,6 +117,22 @@ def _m0008_chats_pinned_column(cur) -> None:
         cur.execute("ALTER TABLE chats ADD COLUMN pinned INTEGER DEFAULT 0")
 
 
+def _m0009_message_feedback_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS message_feedback (
+            id TEXT PRIMARY KEY,
+            message_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            rating TEXT NOT NULL,
+            comment TEXT,
+            created_at TEXT NOT NULL,
+            UNIQUE(message_id, user_id)
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -158,6 +174,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0006_prompt_versions_table", "Create prompt_versions history table", _m0006_prompt_versions_table),
     ("0007_evaluations_table", "Create evaluations benchmark matrix table", _m0007_evaluations_table),
     ("0008_chats_pinned_column", "Add pinned column to chats table", _m0008_chats_pinned_column),
+    ("0009_message_feedback_table", "Create message_feedback table for AI response ratings", _m0009_message_feedback_table),
 ]
 
 
