@@ -96,6 +96,7 @@ from services.marketplace_service import (
     uninstall_plugin,
 )
 from services.quota_service import check_resource_quota, check_token_quota, get_quota_status
+from services.billing_service import calculate_metered_bill, export_invoices_csv, generate_invoice
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1669,6 +1670,31 @@ def sse_notification_stream():
 # =========================================================================
 # BILLING & INVOICES
 # =========================================================================
+@app.get('/api/billing/estimate')
+def billing_estimate_endpoint():
+    return jsonify(calculate_metered_bill())
+
+
+@app.post('/api/billing/invoices/generate')
+def generate_invoice_endpoint():
+    user = get_current_user()
+    enforce_permission(user, 'billing:manage')
+    data = request.get_json(silent=True) or {}
+    status = validate_enum(data.get('status', 'Paid'), ('Paid', 'Pending', 'Void'), 'status', default='Paid')
+    invoice = generate_invoice(status=status)
+    return jsonify({"status": "success", "invoice": invoice}), 201
+
+
+@app.get('/api/billing/export')
+def export_billing_endpoint():
+    csv_data = export_invoices_csv()
+    return Response(
+        csv_data,
+        mimetype='text/csv; charset=utf-8',
+        headers={"Content-Disposition": 'attachment; filename="nexa_invoices.csv"'},
+    )
+
+
 @app.get('/api/quotas/status')
 def quota_status_endpoint():
     """Return workspace token, agent, and document quota utilization."""
