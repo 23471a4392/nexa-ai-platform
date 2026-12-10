@@ -89,6 +89,12 @@ from services.job_scheduler import (
     toggle_scheduled_job,
     trigger_scheduled_job,
 )
+from services.marketplace_service import (
+    install_plugin,
+    list_marketplace_plugins,
+    toggle_plugin,
+    uninstall_plugin,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1752,6 +1758,38 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/api/marketplace')
+def list_marketplace_endpoint():
+    cat = request.args.get('category')
+    plugins = list_marketplace_plugins(category=cat)
+    return jsonify({"count": len(plugins), "plugins": plugins})
+
+
+@app.post('/api/marketplace/<plugin_id>/install')
+def install_marketplace_plugin_endpoint(plugin_id):
+    user = get_current_user() or {'id': 'u_admin'}
+    data = request.get_json(silent=True) or {}
+    installed = install_plugin(plugin_id, user['id'], config_dict=data.get('config'))
+    if not installed:
+        return jsonify({"error": "Plugin not found in marketplace catalog"}), 404
+    return jsonify({"status": "success", "plugin": installed}), 201
+
+
+@app.post('/api/marketplace/<plugin_id>/toggle')
+def toggle_marketplace_plugin_endpoint(plugin_id):
+    enabled = toggle_plugin(plugin_id)
+    if enabled is None:
+        return jsonify({"error": "Plugin is not installed"}), 404
+    return jsonify({"status": "success", "plugin_id": plugin_id, "enabled": enabled})
+
+
+@app.delete('/api/marketplace/<plugin_id>')
+def uninstall_marketplace_plugin_endpoint(plugin_id):
+    if not uninstall_plugin(plugin_id):
+        return jsonify({"error": "Plugin is not installed"}), 404
+    return jsonify({"status": "success", "uninstalled": plugin_id})
 
 
 @app.get('/api/jobs')
