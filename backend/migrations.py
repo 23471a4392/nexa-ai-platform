@@ -196,6 +196,13 @@ def _m0012_installed_plugins_table(cur) -> None:
     )
 
 
+def _m0013_users_is_active_column(cur) -> None:
+    cur.execute("PRAGMA table_info(users)")
+    cols = {row[1] for row in cur.fetchall()}
+    if "is_active" not in cols:
+        cur.execute("ALTER TABLE users ADD COLUMN is_active INTEGER DEFAULT 1")
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -241,6 +248,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0010_webhooks_tables", "Create webhooks and webhook_deliveries tables", _m0010_webhooks_tables),
     ("0011_scheduled_jobs_table", "Create scheduled_jobs cron queue table", _m0011_scheduled_jobs_table),
     ("0012_installed_plugins_table", "Create installed_plugins marketplace state table", _m0012_installed_plugins_table),
+    ("0013_users_is_active_column", "Add is_active status column to users table", _m0013_users_is_active_column),
 ]
 
 

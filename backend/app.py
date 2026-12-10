@@ -99,6 +99,7 @@ from services.quota_service import check_resource_quota, check_token_quota, get_
 from services.billing_service import calculate_metered_bill, export_invoices_csv, generate_invoice
 from services.analytics_service import get_model_usage_breakdown, get_timeseries_analytics
 from services.audit_service import export_audit_logs, query_audit_logs
+from services.team_service import deactivate_member, get_safe_user, update_member_role, update_own_profile
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -293,6 +294,10 @@ def auth_login():
         conn.close()
         return jsonify({"error": "Invalid email or password credentials"}), 401
 
+    if 'is_active' in user.keys() and user['is_active'] == 0:
+        conn.close()
+        return jsonify({"error": "Account has been deactivated"}), 403
+
     if needs_rehash(user['password_hash']):
         cur.execute('UPDATE users SET password_hash = ? WHERE id = ?', (hash_password(password), user['id']))
         conn.commit()
@@ -371,10 +376,62 @@ def auth_revoke_all():
 def list_users():
     conn = get_db()
     cur = conn.cursor()
-    cur.execute('SELECT id, email, name, role, role_title, initials, avatar_photo, created_at FROM users')
+    cur.execute('SELECT id, email, name, role, role_title, initials, avatar_photo, COALESCE(is_active, 1) as is_active, created_at FROM users')
     users = [dict(r) for r in cur.fetchall()]
     conn.close()
     return jsonify(users)
+
+
+@app.get('/api/users/<user_id>')
+def get_user_endpoint(user_id):
+    u = get_safe_user(user_id)
+    if not u:
+        return jsonify({"error": "User not found"}), 404
+    return jsonify(u)
+
+
+@app.patch('/api/users/<user_id>/role')
+def update_user_role_endpoint(user_id):
+    actor = get_current_user()
+    enforce_permission(actor, 'users:invite')
+    data = request.get_json(silent=True) or {}
+    updated = update_member_role(user_id, data.get('role', ''))
+    if not updated:
+        return jsonify({"error": "User not found"}), 404
+    conn = get_db()
+    log_audit(conn, actor['id'], actor['name'], 'USER_ROLE_UPDATE', f"Updated {updated['email']} role to {updated['role']}")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "user": updated})
+
+
+@app.post('/api/users/<user_id>/deactivate')
+def deactivate_user_endpoint(user_id):
+    actor = get_current_user()
+    enforce_permission(actor, 'users:invite')
+    updated = deactivate_member(user_id, actor['id'])
+    if not updated:
+        return jsonify({"error": "User not found"}), 404
+    conn = get_db()
+    log_audit(conn, actor['id'], actor['name'], 'USER_DEACTIVATE', f"Deactivated user {updated['email']}")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "user": updated})
+
+
+@app.put('/api/users/me/profile')
+def update_own_profile_endpoint():
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    updated = update_own_profile(
+        user['id'],
+        name=data.get('name'),
+        role_title=data.get('role_title'),
+        avatar_photo=data.get('avatar_photo'),
+    )
+    return jsonify({"status": "success", "user": updated})
 
 @app.post('/api/users/invite')
 def invite_user():
