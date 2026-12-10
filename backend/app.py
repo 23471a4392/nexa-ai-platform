@@ -82,6 +82,13 @@ from services.webhook_service import (
     list_webhooks,
     register_webhook,
 )
+from services.job_scheduler import (
+    create_scheduled_job,
+    delete_scheduled_job,
+    list_scheduled_jobs,
+    toggle_scheduled_job,
+    trigger_scheduled_job,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1745,6 +1752,51 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/api/jobs')
+def list_jobs_endpoint():
+    return jsonify(list_scheduled_jobs())
+
+
+@app.post('/api/jobs')
+def create_job_endpoint():
+    data = request.get_json(silent=True) or {}
+    try:
+        job = create_scheduled_job(
+            name=data.get('name', 'Recurring Job'),
+            cron_expr=data.get('cron_expr', '0 2 * * *'),
+            target_type=data.get('target_type', 'reindex'),
+            target_id=data.get('target_id', 'all'),
+            payload=data.get('payload'),
+        )
+        return jsonify({"status": "success", "job": job}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+
+
+@app.post('/api/jobs/<job_id>/toggle')
+def toggle_job_endpoint(job_id):
+    enabled = toggle_scheduled_job(job_id)
+    if enabled is None:
+        return jsonify({"error": "Scheduled job not found"}), 404
+    return jsonify({"status": "success", "enabled": enabled})
+
+
+@app.post('/api/jobs/<job_id>/trigger')
+def trigger_job_endpoint(job_id):
+    user = get_current_user() or {'id': 'u_operator'}
+    res = trigger_scheduled_job(job_id, user_id=user['id'])
+    if res is None:
+        return jsonify({"error": "Scheduled job not found"}), 404
+    return jsonify(res)
+
+
+@app.delete('/api/jobs/<job_id>')
+def delete_job_endpoint(job_id):
+    if not delete_scheduled_job(job_id):
+        return jsonify({"error": "Scheduled job not found"}), 404
+    return jsonify({"status": "success", "deleted": job_id})
 
 
 @app.get('/api/webhooks')
