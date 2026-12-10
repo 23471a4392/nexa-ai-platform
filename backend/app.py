@@ -74,6 +74,7 @@ from services.eval_engine import list_evaluations, run_evaluation_suite
 from services.model_registry import estimate_inference_cost, get_model, list_models
 from services.inference_router import run_completion
 from services.chat_manager import export_chat_transcript, search_chat_messages, update_chat_metadata
+from services.feedback_service import get_feedback_summary, submit_message_feedback
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1547,6 +1548,29 @@ def generate_backend_ai_response(prompt: str, model: str, conn) -> str:
         return f"### Autonomous Agent Orchestration\n\nUnder **{model}**, autonomous agents execute multi-step toolchains:\n\n1. **Query Decomposition**: Parses user goals into structured sub-tasks.\n2. **Tool Routing**: Dispatches parallel calls to Document Retrieval, Code Sandbox, or Webhooks.\n3. **Validation**: Verifies intermediate outputs against SLA thresholds."
 
     return f"I have processed your request utilizing **{model}**.\n\n* **Status**: Analysis verified against active workspace context.\n* **Execution**: Processed in 18ms with zero external latency.\n* **Next Step**: Ready for subsequent follow-up queries or automated workflow execution."
+
+@app.post('/api/messages/<message_id>/feedback')
+def submit_feedback_endpoint(message_id):
+    user = get_current_user() or {'id': 'u_admin'}
+    data = request.get_json(silent=True) or {}
+    try:
+        fb = submit_message_feedback(
+            message_id=message_id,
+            user_id=user['id'],
+            rating=data.get('rating', ''),
+            comment=data.get('comment', ''),
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    if not fb:
+        return jsonify({"error": "Message not found"}), 404
+    return jsonify({"status": "success", "feedback": fb}), 201
+
+
+@app.get('/api/feedback/summary')
+def feedback_summary_endpoint():
+    return jsonify(get_feedback_summary())
+
 
 @app.delete('/api/chats/<chat_id>')
 def delete_chat(chat_id):
