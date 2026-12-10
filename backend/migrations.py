@@ -162,6 +162,26 @@ def _m0010_webhooks_tables(cur) -> None:
     )
 
 
+def _m0011_scheduled_jobs_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS scheduled_jobs (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            cron_expr TEXT NOT NULL,
+            target_type TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            payload_json TEXT,
+            enabled INTEGER DEFAULT 1,
+            next_run_at TEXT,
+            last_run_at TEXT,
+            runs_count INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -205,6 +225,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0008_chats_pinned_column", "Add pinned column to chats table", _m0008_chats_pinned_column),
     ("0009_message_feedback_table", "Create message_feedback table for AI response ratings", _m0009_message_feedback_table),
     ("0010_webhooks_tables", "Create webhooks and webhook_deliveries tables", _m0010_webhooks_tables),
+    ("0011_scheduled_jobs_table", "Create scheduled_jobs cron queue table", _m0011_scheduled_jobs_table),
 ]
 
 
