@@ -22,6 +22,15 @@ def isolated_test_db(tmp_path_factory):
     os.environ.pop("NEXA_DB_PATH", None)
 
 
+@pytest.fixture(autouse=True)
+def reset_rate_limiter_between_tests():
+    """Keep sliding-window rate limiter buckets isolated per test case."""
+    from middleware.rate_limit import rate_limiter
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()
+
+
 @pytest.fixture()
 def client():
     """Provide a Flask test client backed by the isolated test database."""
