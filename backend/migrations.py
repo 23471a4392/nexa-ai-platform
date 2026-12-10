@@ -234,6 +234,19 @@ def _m0015_feature_flags_table(cur) -> None:
     )
 
 
+def _m0016_workspace_settings_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS workspace_settings (
+            workspace_id TEXT PRIMARY KEY,
+            settings_json TEXT NOT NULL,
+            updated_by TEXT,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -282,6 +295,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0013_users_is_active_column", "Add is_active status column to users table", _m0013_users_is_active_column),
     ("0014_task_comments_table", "Create task_comments table for task collaboration", _m0014_task_comments_table),
     ("0015_feature_flags_table", "Create feature_flags rollout configuration table", _m0015_feature_flags_table),
+    ("0016_workspace_settings_table", "Create workspace_settings persistence table", _m0016_workspace_settings_table),
 ]
 
 
