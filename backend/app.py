@@ -110,6 +110,7 @@ from services.experiment_service import (
     list_experiments,
     record_experiment_conversion,
 )
+from services.backup_service import create_workspace_snapshot, verify_snapshot_checksum
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1966,6 +1967,27 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/api/admin/backup')
+def admin_backup_endpoint():
+    user = get_current_user()
+    enforce_permission(user, 'system:admin')
+    snapshot = create_workspace_snapshot()
+    conn = get_db()
+    log_audit(conn, user['id'], user['name'], 'ADMIN_BACKUP', f"Exported workspace snapshot ({snapshot['checksum_sha256'][:12]})")
+    conn.commit()
+    conn.close()
+    return jsonify(snapshot)
+
+
+@app.post('/api/admin/backup/verify')
+def admin_backup_verify_endpoint():
+    user = get_current_user()
+    enforce_permission(user, 'system:admin')
+    payload = request.get_json(silent=True) or {}
+    valid = verify_snapshot_checksum(payload)
+    return jsonify({"valid": valid, "status": "verified" if valid else "tampered_or_invalid"})
 
 
 @app.get('/api/experiments')
