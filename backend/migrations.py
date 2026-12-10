@@ -219,6 +219,21 @@ def _m0014_task_comments_table(cur) -> None:
     cur.execute("CREATE INDEX IF NOT EXISTS idx_task_comments_tid ON task_comments(task_id)")
 
 
+def _m0015_feature_flags_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS feature_flags (
+            flag_key TEXT PRIMARY KEY,
+            description TEXT,
+            enabled INTEGER DEFAULT 0,
+            rollout_pct INTEGER DEFAULT 100,
+            allowed_roles_json TEXT,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -266,6 +281,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0012_installed_plugins_table", "Create installed_plugins marketplace state table", _m0012_installed_plugins_table),
     ("0013_users_is_active_column", "Add is_active status column to users table", _m0013_users_is_active_column),
     ("0014_task_comments_table", "Create task_comments table for task collaboration", _m0014_task_comments_table),
+    ("0015_feature_flags_table", "Create feature_flags rollout configuration table", _m0015_feature_flags_table),
 ]
 
 

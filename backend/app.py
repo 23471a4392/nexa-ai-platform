@@ -102,6 +102,7 @@ from services.audit_service import export_audit_logs, query_audit_logs
 from services.team_service import deactivate_member, get_safe_user, update_member_role, update_own_profile
 from services.task_service import add_task_comment, get_task_detail, list_task_comments, update_task_fields
 from services.notification_service import clear_user_notifications, delete_notification, get_unread_count
+from services.feature_flags_service import evaluate_flag, list_feature_flags, upsert_feature_flag
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1958,6 +1959,35 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/api/feature-flags')
+def list_feature_flags_endpoint():
+    return jsonify({"flags": list_feature_flags()})
+
+
+@app.post('/api/feature-flags')
+def upsert_feature_flag_endpoint():
+    user = get_current_user()
+    enforce_permission(user, 'system:admin')
+    data = request.get_json(silent=True) or {}
+    try:
+        flag = upsert_feature_flag(
+            flag_key=data.get('flag_key', ''),
+            enabled=bool(data.get('enabled', True)),
+            rollout_pct=int(data.get('rollout_pct', 100)),
+            allowed_roles=data.get('allowed_roles'),
+            description=data.get('description', ''),
+        )
+        return jsonify({"status": "success", "flag": flag}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+
+
+@app.get('/api/feature-flags/evaluate/<flag_key>')
+def evaluate_feature_flag_endpoint(flag_key):
+    user = get_current_user() or {'id': 'u_admin', 'role': 'admin'}
+    return jsonify(evaluate_flag(flag_key, user_id=user['id'], user_role=user.get('role', 'member')))
 
 
 @app.get('/api/marketplace')
