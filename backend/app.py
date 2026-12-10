@@ -104,6 +104,12 @@ from services.task_service import add_task_comment, get_task_detail, list_task_c
 from services.notification_service import clear_user_notifications, delete_notification, get_unread_count
 from services.feature_flags_service import evaluate_flag, list_feature_flags, upsert_feature_flag
 from services.settings_service import get_workspace_settings, update_workspace_settings
+from services.experiment_service import (
+    assign_experiment_variant,
+    create_experiment,
+    list_experiments,
+    record_experiment_conversion,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1960,6 +1966,45 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/api/experiments')
+def list_experiments_endpoint():
+    return jsonify({"experiments": list_experiments()})
+
+
+@app.post('/api/experiments')
+def create_experiment_endpoint():
+    data = request.get_json(silent=True) or {}
+    exp = create_experiment(
+        name=data.get('name', 'Model A/B Test'),
+        variant_a=data.get('variant_a', 'Nexa Reasoner Pro'),
+        variant_b=data.get('variant_b', 'Nexa Flash 2.0'),
+        split_pct=int(data.get('split_pct', 50)),
+    )
+    return jsonify({"status": "success", "experiment": exp}), 201
+
+
+@app.post('/api/experiments/<exp_id>/assign')
+def assign_experiment_endpoint(exp_id):
+    data = request.get_json(silent=True) or {}
+    subject = str(data.get('subject_id', 'u_admin')).strip() or 'u_admin'
+    res = assign_experiment_variant(exp_id, subject)
+    if not res:
+        return jsonify({"error": "Experiment not found"}), 404
+    return jsonify(res)
+
+
+@app.post('/api/experiments/<exp_id>/convert')
+def convert_experiment_endpoint(exp_id):
+    data = request.get_json(silent=True) or {}
+    try:
+        res = record_experiment_conversion(exp_id, data.get('variant', ''))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    if not res:
+        return jsonify({"error": "Experiment not found"}), 404
+    return jsonify({"status": "success", "experiment": res})
 
 
 @app.get('/api/settings')

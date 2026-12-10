@@ -247,6 +247,26 @@ def _m0016_workspace_settings_table(cur) -> None:
     )
 
 
+def _m0017_experiments_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS experiments (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            variant_a TEXT NOT NULL,
+            variant_b TEXT NOT NULL,
+            split_pct INTEGER DEFAULT 50,
+            impressions_a INTEGER DEFAULT 0,
+            impressions_b INTEGER DEFAULT 0,
+            wins_a INTEGER DEFAULT 0,
+            wins_b INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'Running',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -296,6 +316,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0014_task_comments_table", "Create task_comments table for task collaboration", _m0014_task_comments_table),
     ("0015_feature_flags_table", "Create feature_flags rollout configuration table", _m0015_feature_flags_table),
     ("0016_workspace_settings_table", "Create workspace_settings persistence table", _m0016_workspace_settings_table),
+    ("0017_experiments_table", "Create experiments A/B tracking table", _m0017_experiments_table),
 ]
 
 
