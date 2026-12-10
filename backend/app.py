@@ -100,6 +100,7 @@ from services.billing_service import calculate_metered_bill, export_invoices_csv
 from services.analytics_service import get_model_usage_breakdown, get_timeseries_analytics
 from services.audit_service import export_audit_logs, query_audit_logs
 from services.team_service import deactivate_member, get_safe_user, update_member_role, update_own_profile
+from services.task_service import add_task_comment, get_task_detail, list_task_comments, update_task_fields
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1396,6 +1397,8 @@ def delete_key(key_id):
 @app.get('/api/tasks')
 def list_tasks():
     user = get_current_user() or {'id': 'u_admin', 'role': 'admin'}
+    status_filter = request.args.get('status', '').strip().lower()
+    priority_filter = request.args.get('priority', '').strip().lower()
     conn = get_db()
     cur = conn.cursor()
     
@@ -1422,9 +1425,54 @@ def list_tasks():
             ORDER BY t.created_at DESC
         ''', (user['id'], user['role'], user['id']))
 
-    tasks = [dict(r) for r in cur.fetchall()]
+    tasks = []
+    for r in cur.fetchall():
+        d = dict(r)
+        if status_filter and status_filter != 'all' and d['status'].lower() != status_filter:
+            continue
+        if priority_filter and priority_filter != 'all' and d['priority'].lower() != priority_filter:
+            continue
+        tasks.append(d)
     conn.close()
     return jsonify(tasks)
+
+
+@app.get('/api/tasks/<task_id>')
+def get_task_endpoint(task_id):
+    detail = get_task_detail(task_id)
+    if not detail:
+        return jsonify({"error": "Task not found"}), 404
+    return jsonify(detail)
+
+
+@app.patch('/api/tasks/<task_id>')
+def patch_task_endpoint(task_id):
+    data = request.get_json(silent=True) or {}
+    updated = update_task_fields(task_id, data)
+    if not updated:
+        return jsonify({"error": "Task not found"}), 404
+    return jsonify({"status": "success", "task": updated})
+
+
+@app.get('/api/tasks/<task_id>/comments')
+def list_task_comments_endpoint(task_id):
+    comments = list_task_comments(task_id)
+    if comments is None:
+        return jsonify({"error": "Task not found"}), 404
+    return jsonify({"task_id": task_id, "count": len(comments), "comments": comments})
+
+
+@app.post('/api/tasks/<task_id>/comments')
+def add_task_comment_endpoint(task_id):
+    user = get_current_user() or {'id': 'u_admin', 'name': 'Nagaphani Sree'}
+    data = request.get_json(silent=True) or {}
+    try:
+        comment = add_task_comment(task_id, user['id'], user.get('name', 'User'), data.get('body', ''))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    if not comment:
+        return jsonify({"error": "Task not found"}), 404
+    return jsonify({"status": "success", "comment": comment}), 201
 
 @app.post('/api/tasks')
 def create_task():
