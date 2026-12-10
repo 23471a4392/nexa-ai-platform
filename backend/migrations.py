@@ -133,6 +133,35 @@ def _m0009_message_feedback_table(cur) -> None:
     )
 
 
+def _m0010_webhooks_tables(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS webhooks (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            target_url TEXT NOT NULL,
+            events_json TEXT NOT NULL,
+            secret TEXT NOT NULL,
+            active INTEGER DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS webhook_deliveries (
+            id TEXT PRIMARY KEY,
+            webhook_id TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            signature TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 def _m0005_workflows_tables(cur) -> None:
     cur.execute(
         """
@@ -175,6 +204,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0007_evaluations_table", "Create evaluations benchmark matrix table", _m0007_evaluations_table),
     ("0008_chats_pinned_column", "Add pinned column to chats table", _m0008_chats_pinned_column),
     ("0009_message_feedback_table", "Create message_feedback table for AI response ratings", _m0009_message_feedback_table),
+    ("0010_webhooks_tables", "Create webhooks and webhook_deliveries tables", _m0010_webhooks_tables),
 ]
 
 

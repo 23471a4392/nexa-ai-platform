@@ -75,6 +75,13 @@ from services.model_registry import estimate_inference_cost, get_model, list_mod
 from services.inference_router import run_completion
 from services.chat_manager import export_chat_transcript, search_chat_messages, update_chat_metadata
 from services.feedback_service import get_feedback_summary, submit_message_feedback
+from services.webhook_service import (
+    delete_webhook,
+    dispatch_webhook_event,
+    list_webhook_deliveries,
+    list_webhooks,
+    register_webhook,
+)
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1738,6 +1745,50 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/api/webhooks')
+def list_webhooks_endpoint():
+    return jsonify(list_webhooks())
+
+
+@app.post('/api/webhooks')
+def create_webhook_endpoint():
+    data = request.get_json(silent=True) or {}
+    try:
+        wh = register_webhook(
+            name=data.get('name', 'Webhook'),
+            target_url=data.get('target_url', ''),
+            events=data.get('events', ['*']),
+        )
+        return jsonify({"status": "success", "webhook": wh}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+
+
+@app.post('/api/webhooks/dispatch')
+def dispatch_webhook_endpoint():
+    data = request.get_json(silent=True) or {}
+    event_type = sanitize_text(data.get('event_type', ''), max_length=80)
+    if not event_type:
+        return jsonify({"error": "event_type is required"}), 400
+    receipts = dispatch_webhook_event(event_type, data.get('payload') or {})
+    return jsonify({"status": "success", "dispatched": len(receipts), "receipts": receipts})
+
+
+@app.get('/api/webhooks/<webhook_id>/deliveries')
+def list_webhook_deliveries_endpoint(webhook_id):
+    deliveries = list_webhook_deliveries(webhook_id)
+    if deliveries is None:
+        return jsonify({"error": "Webhook not found"}), 404
+    return jsonify({"webhook_id": webhook_id, "count": len(deliveries), "deliveries": deliveries})
+
+
+@app.delete('/api/webhooks/<webhook_id>')
+def delete_webhook_endpoint(webhook_id):
+    if not delete_webhook(webhook_id):
+        return jsonify({"error": "Webhook not found"}), 404
+    return jsonify({"status": "success", "deleted": webhook_id})
 
 
 @app.get('/api/rbac/permissions')
