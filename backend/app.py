@@ -103,6 +103,7 @@ from services.team_service import deactivate_member, get_safe_user, update_membe
 from services.task_service import add_task_comment, get_task_detail, list_task_comments, update_task_fields
 from services.notification_service import clear_user_notifications, delete_notification, get_unread_count
 from services.feature_flags_service import evaluate_flag, list_feature_flags, upsert_feature_flag
+from services.settings_service import get_workspace_settings, update_workspace_settings
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -1959,6 +1960,24 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/api/settings')
+def get_settings_endpoint():
+    return jsonify(get_workspace_settings())
+
+
+@app.put('/api/settings')
+def update_settings_endpoint():
+    user = get_current_user()
+    enforce_permission(user, 'system:admin')
+    data = request.get_json(silent=True) or {}
+    updated = update_workspace_settings(data.get('settings', data), actor_name=user['name'])
+    conn = get_db()
+    log_audit(conn, user['id'], user['name'], 'SETTINGS_UPDATE', "Updated workspace governance settings")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", **updated})
 
 
 @app.get('/api/feature-flags')
