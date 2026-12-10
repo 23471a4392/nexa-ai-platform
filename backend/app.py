@@ -98,6 +98,7 @@ from services.marketplace_service import (
 from services.quota_service import check_resource_quota, check_token_quota, get_quota_status
 from services.billing_service import calculate_metered_bill, export_invoices_csv, generate_invoice
 from services.analytics_service import get_model_usage_breakdown, get_timeseries_analytics
+from services.audit_service import export_audit_logs, query_audit_logs
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -486,12 +487,38 @@ def analytics_models_endpoint():
 
 @app.get('/api/audit-logs')
 def get_audit_logs():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 25')
-    logs = [dict(r) for r in cur.fetchall()]
-    conn.close()
-    return jsonify(logs)
+    action = request.args.get('action')
+    user_id = request.args.get('user_id')
+    search = request.args.get('search')
+    limit = int(request.args.get('limit', 25))
+    offset = int(request.args.get('offset', 0))
+    return jsonify(query_audit_logs(action=action, user_id=user_id, search=search, limit=limit, offset=offset)['logs'])
+
+
+@app.get('/api/audit-logs/query')
+def query_audit_logs_endpoint():
+    return jsonify(query_audit_logs(
+        action=request.args.get('action'),
+        user_id=request.args.get('user_id'),
+        search=request.args.get('search'),
+        limit=int(request.args.get('limit', 25)),
+        offset=int(request.args.get('offset', 0)),
+    ))
+
+
+@app.get('/api/audit-logs/export')
+def export_audit_logs_endpoint():
+    fmt = request.args.get('format', 'csv')
+    action = request.args.get('action')
+    try:
+        payload, mimetype, filename = export_audit_logs(fmt=fmt, action=action)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    return Response(
+        payload,
+        mimetype=mimetype,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 # =========================================================================
 # DOCUMENTS (RAG KNOWLEDGE BASE) ENDPOINTS
