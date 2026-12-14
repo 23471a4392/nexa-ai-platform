@@ -2702,38 +2702,61 @@
       }
     });
 
+    let commandSearchTimer = null;
     if (commandInput) {
-      commandInput.oninput = (e) => renderCommandResults(e.target.value.trim().toLowerCase());
+      commandInput.oninput = (e) => {
+        const val = e.target.value.trim();
+        if (commandSearchTimer) clearTimeout(commandSearchTimer);
+        if (!val) {
+          renderCommandResults('');
+          return;
+        }
+        commandSearchTimer = setTimeout(() => renderCommandResults(val), 180);
+      };
     }
 
-    function renderCommandResults(query) {
+    async function renderCommandResults(query) {
+      const qLower = (query || '').toLowerCase();
       const results = [];
       const pages = ['overview', 'tasks', 'team', 'documents', 'agents', 'prompts', 'chat', 'analytics', 'api', 'billing', 'settings'];
       pages.forEach(p => {
-        if (!query || p.includes(query)) {
+        if (!qLower || p.includes(qLower)) {
           results.push({ type: 'Navigation', title: `Go to ${p.toUpperCase()}`, action: () => { closeModal('commandModal'); navigateTo(p); } });
         }
       });
-      state.documents.forEach(d => {
-        if (!query || d.name.toLowerCase().includes(query)) {
-          results.push({ type: 'Document', title: d.name, action: () => { closeModal('commandModal'); navigateTo('documents'); } });
-        }
-      });
-      state.agents.forEach(a => {
-        if (!query || a.name.toLowerCase().includes(query)) {
-          results.push({ type: 'AI Agent', title: a.name, action: () => { closeModal('commandModal'); navigateTo('agents'); } });
-        }
-      });
 
-      commandResults.innerHTML = results.slice(0, 8).map((r, i) => `
+      if (query) {
+        try {
+          const data = await apiFetch(`/search?q=${encodeURIComponent(query)}&limit=8`);
+          (data.results || []).forEach(hit => {
+            results.push({
+              type: (hit.kind || 'Result').toUpperCase(),
+              title: hit.title,
+              action: () => {
+                closeModal('commandModal');
+                if (hit.tab) navigateTo(hit.tab);
+              }
+            });
+          });
+        } catch (err) {
+          state.documents.forEach(d => {
+            if (d.name.toLowerCase().includes(qLower)) {
+              results.push({ type: 'Document', title: d.name, action: () => { closeModal('commandModal'); navigateTo('documents'); } });
+            }
+          });
+        }
+      }
+
+      const shown = results.slice(0, 10);
+      commandResults.innerHTML = shown.length ? shown.map((r, i) => `
         <button class="command-result-item" data-index="${i}">
           <span style="font-weight:600; color:var(--text-main); font-size:13px;">${escapeHtml(r.title)}</span>
           <span class="badge badge-neutral">${escapeHtml(r.type)}</span>
         </button>
-      `).join('');
+      `).join('') : '<div style="padding:14px; font-size:13px; color:var(--text-muted);">No matching resources found.</div>';
 
       commandResults.querySelectorAll('.command-result-item').forEach((item, idx) => {
-        item.onclick = () => results[idx].action();
+        item.onclick = () => shown[idx].action();
       });
     }
 
