@@ -2834,6 +2834,23 @@
             <input type="email" class="form-input" id="setUserEmail" value="${escapeHtml(u.email)}" disabled>
           </div>
           <button class="btn btn-primary btn-sm" id="btnSaveProfile">Save Profile</button>
+          <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-subtle);">
+            <div style="font-weight:700; font-size:13px; margin-bottom:8px;">Workspace Governance Settings</div>
+            <div class="grid-2" style="gap:10px; margin-bottom:10px;">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label">Retention (Days):</label>
+                <input type="number" class="form-input" id="setRetentionDays" value="90" min="7" max="3650">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label">Strict RAG Grounding:</label>
+                <select class="form-select" id="setStrictRag">
+                  <option value="true">Enabled</option>
+                  <option value="false">Relaxed</option>
+                </select>
+              </div>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btnSaveWorkspaceSettings">Save Governance Settings</button>
+          </div>
         </div>
 
         <div class="card">
@@ -2875,15 +2892,50 @@
       </div>
     `;
 
-    document.getElementById('btnSaveProfile').onclick = () => {
+    document.getElementById('btnSaveProfile').onclick = async () => {
       const name = document.getElementById('setUserName').value.trim();
-      if (name && state.currentUser) {
-        state.currentUser.name = name;
+      if (!name || !state.currentUser) return;
+      try {
+        const res = await apiFetch('/users/me/profile', { method: 'PUT', body: JSON.stringify({ name }) });
+        state.currentUser = { ...state.currentUser, ...(res.user || { name }) };
         localStorage.setItem('nexa_user', JSON.stringify(state.currentUser));
         updateGlobalBadges();
-        showToast('Profile Saved', '', 'success');
+        showToast('Profile Saved', 'Persisted to database', 'success');
+      } catch (err) {
+        showToast('Profile Save Failed', err.message, 'danger');
       }
     };
+
+    (async () => {
+      try {
+        const data = await apiFetch('/settings');
+        const cfg = data.settings || {};
+        if (document.getElementById('setRetentionDays') && cfg.retention_days !== undefined) {
+          document.getElementById('setRetentionDays').value = cfg.retention_days;
+        }
+        if (document.getElementById('setStrictRag') && cfg.strict_rag_mode !== undefined) {
+          document.getElementById('setStrictRag').value = cfg.strict_rag_mode ? 'true' : 'false';
+        }
+      } catch (e) {}
+    })();
+
+    const btnSaveGov = document.getElementById('btnSaveWorkspaceSettings');
+    if (btnSaveGov) {
+      btnSaveGov.onclick = async () => {
+        try {
+          await apiFetch('/settings', {
+            method: 'PUT',
+            body: JSON.stringify({
+              retention_days: Number(document.getElementById('setRetentionDays').value || 90),
+              strict_rag_mode: document.getElementById('setStrictRag').value === 'true'
+            })
+          });
+          showToast('Governance Saved', 'Workspace settings persisted', 'success');
+        } catch (err) {
+          showToast('Save Failed', err.message, 'danger');
+        }
+      };
+    }
 
     document.getElementById('btnSetThemeDark').onclick = () => { applyTheme('dark'); renderSettings(container); };
     document.getElementById('btnSetThemeLight').onclick = () => { applyTheme('light'); renderSettings(container); };
@@ -3268,7 +3320,10 @@
                 <div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">${escapeHtml(n.message)}</div>
                 <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">${(n.created_at || 'Just now').slice(0, 19).replace('T', ' ')}</div>
               </div>
-              ${!n.is_read ? `<button class="btn btn-outline btn-sm btnMarkSingleRead" data-id="${n.id}">Mark read</button>` : ''}
+              <div style="display:flex; gap:4px;">
+                ${!n.is_read ? `<button class="btn btn-outline btn-sm btnMarkSingleRead" data-id="${n.id}">Mark read</button>` : ''}
+                <button class="btn btn-danger btn-sm btnDeleteSingleNotif" data-id="${n.id}" aria-label="Delete notification">✕</button>
+              </div>
             </div>
           `).join('')}
         </div>
@@ -3280,6 +3335,17 @@
             await apiFetch(`/notifications/${b.dataset.id}/read`, { method: 'PUT' });
             const item = state.notifications.find(x => x.id === b.dataset.id);
             if (item) item.is_read = 1;
+            updateGlobalBadges();
+            renderNotificationsList();
+          } catch (e) {}
+        };
+      });
+
+      notifBody.querySelectorAll('.btnDeleteSingleNotif').forEach(b => {
+        b.onclick = async () => {
+          try {
+            await apiFetch(`/notifications/${b.dataset.id}`, { method: 'DELETE' });
+            state.notifications = state.notifications.filter(x => x.id !== b.dataset.id);
             updateGlobalBadges();
             renderNotificationsList();
           } catch (e) {}
@@ -3303,11 +3369,16 @@
         showToast('All notifications marked as read', '', 'info');
       } catch (e) {}
     };
-    document.getElementById('clearNotificationsBtn').onclick = () => {
-      state.notifications = [];
-      updateGlobalBadges();
-      renderNotificationsList();
-      showToast('Notifications cleared', '', 'info');
+    document.getElementById('clearNotificationsBtn').onclick = async () => {
+      try {
+        await apiFetch('/notifications/clear', { method: 'POST' });
+        state.notifications = [];
+        updateGlobalBadges();
+        renderNotificationsList();
+        showToast('Notifications cleared', '', 'info');
+      } catch (err) {
+        showToast('Clear failed', err.message, 'danger');
+      }
     };
 
     // 8. Header Theme Toggle
