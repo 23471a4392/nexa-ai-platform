@@ -131,6 +131,7 @@ from blueprints.prompts_evals_bp import prompts_evals_bp
 from blueprints.chats_inference_bp import chats_inference_bp
 from blueprints.tasks_notifications_bp import tasks_notifications_bp
 from blueprints.billing_quotas_bp import billing_quotas_bp
+from blueprints.analytics_audit_bp import analytics_audit_bp
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -148,6 +149,7 @@ app.register_blueprint(prompts_evals_bp)
 app.register_blueprint(chats_inference_bp)
 app.register_blueprint(tasks_notifications_bp)
 app.register_blueprint(billing_quotas_bp)
+app.register_blueprint(analytics_audit_bp)
 
 # =========================================================================
 # STATIC ROUTES
@@ -161,92 +163,6 @@ def serve_static(path):
     if path == 'api' or path.startswith('api/'):
         abort(404)
     return send_from_directory(FRONTEND_DIR, path)
-
-# =========================================================================
-# WORKSPACE & DASHBOARD TELEMETRY
-# =========================================================================
-@app.get('/api/dashboard')
-def get_dashboard():
-    user = get_current_user() or {'id': 'u_admin', 'role': 'admin', 'name': 'Nagaphani Sree'}
-    conn = get_db()
-    cur = conn.cursor()
-
-    cur.execute('SELECT COUNT(*) FROM documents')
-    doc_count = cur.fetchone()[0]
-
-    cur.execute('SELECT COUNT(*) FROM agents WHERE status = "Active"')
-    active_agents = cur.fetchone()[0]
-
-    cur.execute('SELECT COUNT(*) FROM tasks WHERE status != "Completed"')
-    pending_tasks = cur.fetchone()[0]
-
-    cur.execute('SELECT COUNT(*) FROM tasks WHERE assigned_to_user_id = ?', (user['id'],))
-    my_tasks = cur.fetchone()[0]
-
-    cur.execute('SELECT * FROM workspaces WHERE id = "ws_enterprise_1"')
-    ws = dict(cur.fetchone())
-
-    conn.close()
-
-    return jsonify({
-        "workspace": ws,
-        "metrics": {
-            "total_documents": doc_count,
-            "active_agents": active_agents,
-            "pending_tasks": pending_tasks,
-            "my_tasks": my_tasks,
-            "tokens_used": ws.get('tokens_used', 184320),
-            "requests_count": ws.get('requests_count', 4821),
-            "active_users": ws.get('active_users', 1284)
-        },
-        "user_role": user['role']
-    })
-
-@app.get('/api/analytics/timeseries')
-def analytics_timeseries_endpoint():
-    tf = request.args.get('timeframe', '30d')
-    return jsonify(get_timeseries_analytics(timeframe=tf))
-
-
-@app.get('/api/analytics/models')
-def analytics_models_endpoint():
-    return jsonify(get_model_usage_breakdown())
-
-
-@app.get('/api/audit-logs')
-def get_audit_logs():
-    action = request.args.get('action')
-    user_id = request.args.get('user_id')
-    search = request.args.get('search')
-    limit = int(request.args.get('limit', 25))
-    offset = int(request.args.get('offset', 0))
-    return jsonify(query_audit_logs(action=action, user_id=user_id, search=search, limit=limit, offset=offset)['logs'])
-
-
-@app.get('/api/audit-logs/query')
-def query_audit_logs_endpoint():
-    return jsonify(query_audit_logs(
-        action=request.args.get('action'),
-        user_id=request.args.get('user_id'),
-        search=request.args.get('search'),
-        limit=int(request.args.get('limit', 25)),
-        offset=int(request.args.get('offset', 0)),
-    ))
-
-
-@app.get('/api/audit-logs/export')
-def export_audit_logs_endpoint():
-    fmt = request.args.get('format', 'csv')
-    action = request.args.get('action')
-    try:
-        payload, mimetype, filename = export_audit_logs(fmt=fmt, action=action)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-    return Response(
-        payload,
-        mimetype=mimetype,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
 
 # =========================================================================
 # SYSTEM HEALTH & EXTENDED DIAGNOSTICS
@@ -388,55 +304,6 @@ def update_contact_endpoint(inquiry_id):
     payload = request.get_json(silent=True) or {}
     updated = update_inquiry_status(inquiry_id, payload.get('status', ''))
     return jsonify({"status": "success", "inquiry": updated})
-
-
-@app.get('/api/search')
-def unified_search_endpoint():
-    """Unified spotlight search across workspace documents, agents, prompts, chats, and tasks."""
-    q = request.args.get('q', '')
-    raw_types = request.args.get('types', '')
-    types = [t for t in raw_types.split(',') if t.strip()] if raw_types.strip() else None
-    limit = request.args.get('limit', 20, type=int) or 20
-    return jsonify(unified_search(q, types=types, limit=limit))
-
-
-@app.get('/api/experiments')
-def list_experiments_endpoint():
-    return jsonify({"experiments": list_experiments()})
-
-
-@app.post('/api/experiments')
-def create_experiment_endpoint():
-    data = request.get_json(silent=True) or {}
-    exp = create_experiment(
-        name=data.get('name', 'Model A/B Test'),
-        variant_a=data.get('variant_a', 'Nexa Reasoner Pro'),
-        variant_b=data.get('variant_b', 'Nexa Flash 2.0'),
-        split_pct=int(data.get('split_pct', 50)),
-    )
-    return jsonify({"status": "success", "experiment": exp}), 201
-
-
-@app.post('/api/experiments/<exp_id>/assign')
-def assign_experiment_endpoint(exp_id):
-    data = request.get_json(silent=True) or {}
-    subject = str(data.get('subject_id', 'u_admin')).strip() or 'u_admin'
-    res = assign_experiment_variant(exp_id, subject)
-    if not res:
-        return jsonify({"error": "Experiment not found"}), 404
-    return jsonify(res)
-
-
-@app.post('/api/experiments/<exp_id>/convert')
-def convert_experiment_endpoint(exp_id):
-    data = request.get_json(silent=True) or {}
-    try:
-        res = record_experiment_conversion(exp_id, data.get('variant', ''))
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-    if not res:
-        return jsonify({"error": "Experiment not found"}), 404
-    return jsonify({"status": "success", "experiment": res})
 
 
 @app.get('/api/settings')
