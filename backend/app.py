@@ -132,6 +132,7 @@ from blueprints.chats_inference_bp import chats_inference_bp
 from blueprints.tasks_notifications_bp import tasks_notifications_bp
 from blueprints.billing_quotas_bp import billing_quotas_bp
 from blueprints.analytics_audit_bp import analytics_audit_bp
+from blueprints.webhooks_jobs_plugins_bp import webhooks_jobs_plugins_bp
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -150,6 +151,7 @@ app.register_blueprint(chats_inference_bp)
 app.register_blueprint(tasks_notifications_bp)
 app.register_blueprint(billing_quotas_bp)
 app.register_blueprint(analytics_audit_bp)
+app.register_blueprint(webhooks_jobs_plugins_bp)
 
 # =========================================================================
 # STATIC ROUTES
@@ -351,127 +353,6 @@ def upsert_feature_flag_endpoint():
 def evaluate_feature_flag_endpoint(flag_key):
     user = get_current_user() or {'id': 'u_admin', 'role': 'admin'}
     return jsonify(evaluate_flag(flag_key, user_id=user['id'], user_role=user.get('role', 'member')))
-
-
-@app.get('/api/marketplace')
-def list_marketplace_endpoint():
-    cat = request.args.get('category')
-    plugins = list_marketplace_plugins(category=cat)
-    return jsonify({"count": len(plugins), "plugins": plugins})
-
-
-@app.post('/api/marketplace/<plugin_id>/install')
-def install_marketplace_plugin_endpoint(plugin_id):
-    user = get_current_user() or {'id': 'u_admin'}
-    data = request.get_json(silent=True) or {}
-    installed = install_plugin(plugin_id, user['id'], config_dict=data.get('config'))
-    if not installed:
-        return jsonify({"error": "Plugin not found in marketplace catalog"}), 404
-    return jsonify({"status": "success", "plugin": installed}), 201
-
-
-@app.post('/api/marketplace/<plugin_id>/toggle')
-def toggle_marketplace_plugin_endpoint(plugin_id):
-    enabled = toggle_plugin(plugin_id)
-    if enabled is None:
-        return jsonify({"error": "Plugin is not installed"}), 404
-    return jsonify({"status": "success", "plugin_id": plugin_id, "enabled": enabled})
-
-
-@app.delete('/api/marketplace/<plugin_id>')
-def uninstall_marketplace_plugin_endpoint(plugin_id):
-    if not uninstall_plugin(plugin_id):
-        return jsonify({"error": "Plugin is not installed"}), 404
-    return jsonify({"status": "success", "uninstalled": plugin_id})
-
-
-@app.get('/api/jobs')
-def list_jobs_endpoint():
-    return jsonify(list_scheduled_jobs())
-
-
-@app.post('/api/jobs')
-def create_job_endpoint():
-    data = request.get_json(silent=True) or {}
-    try:
-        job = create_scheduled_job(
-            name=data.get('name', 'Recurring Job'),
-            cron_expr=data.get('cron_expr', '0 2 * * *'),
-            target_type=data.get('target_type', 'reindex'),
-            target_id=data.get('target_id', 'all'),
-            payload=data.get('payload'),
-        )
-        return jsonify({"status": "success", "job": job}), 201
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-
-
-@app.post('/api/jobs/<job_id>/toggle')
-def toggle_job_endpoint(job_id):
-    enabled = toggle_scheduled_job(job_id)
-    if enabled is None:
-        return jsonify({"error": "Scheduled job not found"}), 404
-    return jsonify({"status": "success", "enabled": enabled})
-
-
-@app.post('/api/jobs/<job_id>/trigger')
-def trigger_job_endpoint(job_id):
-    user = get_current_user() or {'id': 'u_operator'}
-    res = trigger_scheduled_job(job_id, user_id=user['id'])
-    if res is None:
-        return jsonify({"error": "Scheduled job not found"}), 404
-    return jsonify(res)
-
-
-@app.delete('/api/jobs/<job_id>')
-def delete_job_endpoint(job_id):
-    if not delete_scheduled_job(job_id):
-        return jsonify({"error": "Scheduled job not found"}), 404
-    return jsonify({"status": "success", "deleted": job_id})
-
-
-@app.get('/api/webhooks')
-def list_webhooks_endpoint():
-    return jsonify(list_webhooks())
-
-
-@app.post('/api/webhooks')
-def create_webhook_endpoint():
-    data = request.get_json(silent=True) or {}
-    try:
-        wh = register_webhook(
-            name=data.get('name', 'Webhook'),
-            target_url=data.get('target_url', ''),
-            events=data.get('events', ['*']),
-        )
-        return jsonify({"status": "success", "webhook": wh}), 201
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-
-
-@app.post('/api/webhooks/dispatch')
-def dispatch_webhook_endpoint():
-    data = request.get_json(silent=True) or {}
-    event_type = sanitize_text(data.get('event_type', ''), max_length=80)
-    if not event_type:
-        return jsonify({"error": "event_type is required"}), 400
-    receipts = dispatch_webhook_event(event_type, data.get('payload') or {})
-    return jsonify({"status": "success", "dispatched": len(receipts), "receipts": receipts})
-
-
-@app.get('/api/webhooks/<webhook_id>/deliveries')
-def list_webhook_deliveries_endpoint(webhook_id):
-    deliveries = list_webhook_deliveries(webhook_id)
-    if deliveries is None:
-        return jsonify({"error": "Webhook not found"}), 404
-    return jsonify({"webhook_id": webhook_id, "count": len(deliveries), "deliveries": deliveries})
-
-
-@app.delete('/api/webhooks/<webhook_id>')
-def delete_webhook_endpoint(webhook_id):
-    if not delete_webhook(webhook_id):
-        return jsonify({"error": "Webhook not found"}), 404
-    return jsonify({"status": "success", "deleted": webhook_id})
 
 
 @app.get('/api/rbac/permissions')
