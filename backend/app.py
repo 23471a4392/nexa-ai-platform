@@ -128,6 +128,7 @@ from blueprints.users_teams_bp import users_teams_bp
 from blueprints.documents_rag_bp import documents_rag_bp
 from blueprints.agents_workflows_bp import agents_workflows_bp
 from blueprints.prompts_evals_bp import prompts_evals_bp
+from blueprints.chats_inference_bp import chats_inference_bp
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -142,6 +143,7 @@ app.register_blueprint(users_teams_bp)
 app.register_blueprint(documents_rag_bp)
 app.register_blueprint(agents_workflows_bp)
 app.register_blueprint(prompts_evals_bp)
+app.register_blueprint(chats_inference_bp)
 
 # =========================================================================
 # STATIC ROUTES
@@ -241,49 +243,6 @@ def export_audit_logs_endpoint():
         mimetype=mimetype,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
-
-# =========================================================================
-# INFERENCE & MODEL REGISTRY ENDPOINTS
-# =========================================================================
-@app.post('/api/inference/complete')
-def inference_complete_endpoint():
-    """Execute a structured chat/RAG completion with model validation and token metering."""
-    check_token_quota()
-    data = request.get_json(silent=True) or {}
-    result = run_completion(
-        prompt=str(data.get('prompt', data.get('query', ''))),
-        model_name=str(data.get('model', 'Nexa Reasoner Pro')),
-        use_rag=bool(data.get('use_rag', True)),
-        max_tokens=int(data.get('max_tokens', 1024)),
-        temperature=float(data.get('temperature', 0.3)),
-    )
-    return jsonify(result)
-
-
-@app.get('/api/models')
-def list_models_endpoint():
-    """List registered AI models with optional capability filter."""
-    cap = request.args.get('capability')
-    models = list_models(capability=cap)
-    return jsonify({"count": len(models), "models": models})
-
-
-@app.get('/api/models/<model_id>')
-def get_model_endpoint(model_id):
-    model = get_model(model_id)
-    if not model:
-        return jsonify({"error": "Model not found"}), 404
-    return jsonify(model)
-
-
-@app.post('/api/models/estimate-cost')
-def estimate_model_cost_endpoint():
-    data = request.get_json(silent=True) or {}
-    model_id = str(data.get('model', 'Nexa Reasoner Pro'))
-    in_tok = int(data.get('input_tokens', 0))
-    out_tok = int(data.get('output_tokens', 0))
-    return jsonify(estimate_inference_cost(model_id, in_tok, out_tok))
-
 
 # =========================================================================
 # DEVELOPER API KEYS ENDPOINTS
@@ -530,205 +489,6 @@ def delete_task(task_id):
     conn.commit()
     conn.close()
     return jsonify({"status": "success", "deleted": task_id})
-
-# =========================================================================
-# AI CHAT SESSIONS & INTELLIGENCE
-# =========================================================================
-@app.get('/api/chats')
-def list_chats():
-    user = get_current_user() or {'id': 'u_admin'}
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT * FROM chats WHERE user_id = ? ORDER BY COALESCE(pinned, 0) DESC, updated_at DESC', (user['id'],))
-    chats = []
-    for r in cur.fetchall():
-        chat_dict = dict(r)
-        chat_dict['pinned'] = bool(chat_dict.get('pinned'))
-        cur.execute('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at ASC', (chat_dict['id'],))
-        chat_dict['messages'] = [dict(m) for m in cur.fetchall()]
-        chats.append(chat_dict)
-    conn.close()
-    return jsonify(chats)
-
-
-@app.get('/api/chats/search')
-def search_chats_endpoint():
-    user = get_current_user() or {'id': 'u_admin'}
-    q = request.args.get('q', '').strip()
-    if not q:
-        return jsonify({"error": "Search query 'q' is required"}), 400
-    hits = search_chat_messages(user['id'], q)
-    return jsonify({"query": q, "count": len(hits), "results": hits})
-
-
-@app.patch('/api/chats/<chat_id>')
-def patch_chat_endpoint(chat_id):
-    data = request.get_json(silent=True) or {}
-    updated = update_chat_metadata(
-        chat_id,
-        title=data.get('title'),
-        pinned=data.get('pinned'),
-        model=data.get('model'),
-    )
-    if not updated:
-        return jsonify({"error": "Chat not found"}), 404
-    return jsonify({"status": "success", "chat": updated})
-
-
-@app.get('/api/chats/<chat_id>/export')
-def export_chat_endpoint(chat_id):
-    fmt = request.args.get('format', 'markdown')
-    try:
-        exported = export_chat_transcript(chat_id, fmt=fmt)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-    if not exported:
-        return jsonify({"error": "Chat not found"}), 404
-    payload, mimetype, filename = exported
-    return Response(
-        payload,
-        mimetype=mimetype,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-@app.post('/api/chats')
-def create_chat():
-    user = get_current_user() or {'id': 'u_admin'}
-    data = request.get_json(silent=True) or {}
-    title = data.get('title', '').strip() or f"AI Session #{uuid.uuid4().hex[:4]}"
-    model = data.get('model', 'Nexa Reasoner Pro')
-
-    chat_id = f"chat_{uuid.uuid4().hex[:8]}"
-    now = datetime.now(timezone.utc).isoformat()
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('''
-        INSERT INTO chats (id, workspace_id, user_id, title, model, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    ''', (chat_id, 'ws_enterprise_1', user['id'], title, model, now, now))
-
-    # Welcome message
-    msg_id = f"m_{uuid.uuid4().hex[:8]}"
-    welcome_text = "Hello! I am your NexaAI Enterprise Assistant. How can I assist with your documents, workflows, or analytical queries today?"
-    cur.execute('''
-        INSERT INTO messages (id, chat_id, sender, text, created_at)
-        VALUES (?, ?, 'ai', ?, ?)
-    ''', (msg_id, chat_id, welcome_text, now))
-
-    conn.commit()
-    conn.close()
-
-    return jsonify({"status": "success", "id": chat_id, "title": title, "model": model}), 201
-
-@app.post('/api/chats/<chat_id>/messages')
-def send_chat_message(chat_id):
-    user = get_current_user() or {'id': 'u_admin'}
-    data = request.get_json(silent=True) or {}
-    user_text = data.get('text', '').strip()
-    model = data.get('model', 'Nexa Reasoner Pro')
-
-    if not user_text:
-        return jsonify({"error": "Message text is required"}), 400
-
-    guardrail = evaluate_guardrails(user_text)
-    if not guardrail["allowed"]:
-        conn = get_db()
-        log_audit(conn, user['id'], user.get('name', 'User'), 'GUARDRAIL_BLOCK', f"Blocked unsafe prompt in {chat_id}")
-        conn.commit()
-        conn.close()
-        return jsonify({
-            "error": "Prompt blocked by NexaAI security guardrails",
-            "code": "guardrail_blocked",
-            "guardrail": guardrail,
-        }), 400
-
-    now = datetime.now(timezone.utc).isoformat()
-    rag_result = build_rag_grounded_reply(user_text, model)
-    ai_text = rag_result["reply"]
-
-    conn = get_db()
-    cur = conn.cursor()
-
-    # Save user message and grounded AI response atomically
-    user_msg_id = f"m_{uuid.uuid4().hex[:8]}"
-    cur.execute('''
-        INSERT INTO messages (id, chat_id, sender, text, created_at)
-        VALUES (?, ?, 'user', ?, ?)
-    ''', (user_msg_id, chat_id, user_text, now))
-
-    ai_msg_id = f"m_{uuid.uuid4().hex[:8]}"
-    cur.execute('''
-        INSERT INTO messages (id, chat_id, sender, text, created_at)
-        VALUES (?, ?, 'ai', ?, ?)
-    ''', (ai_msg_id, chat_id, ai_text, now))
-
-    # Update chat updated_at and workspace token count
-    cur.execute('UPDATE chats SET updated_at = ? WHERE id = ?', (now, chat_id))
-    tokens_consumed = int((len(user_text) + len(ai_text)) * 1.3)
-    cur.execute('UPDATE workspaces SET tokens_used = tokens_used + ?, requests_count = requests_count + 1 WHERE id = "ws_enterprise_1"', (tokens_consumed,))
-
-    conn.commit()
-    conn.close()
-
-    return jsonify({
-        "user_message": {"id": user_msg_id, "sender": "user", "text": user_text, "created_at": now},
-        "ai_message": {"id": ai_msg_id, "sender": "ai", "text": ai_text, "created_at": now},
-        "citations": rag_result["citations"],
-        "grounded": rag_result["grounded"],
-    })
-
-def generate_backend_ai_response(prompt: str, model: str, conn) -> str:
-    lower = prompt.lower()
-    
-    # RAG knowledge search check
-    if 'document' in lower or 'rag' in lower or 'financial' in lower or 'soc2' in lower or 'compliance' in lower:
-        cur = conn.cursor()
-        cur.execute('SELECT name, content FROM documents LIMIT 2')
-        docs = cur.fetchall()
-        snippets = "\n".join([f"- **{d['name']}**: {d['content'][:140]}..." for d in docs])
-        return f"### NexaAI RAG Context Retrieval\n\nI queried your indexed vector documents and synthesized the following findings:\n\n{snippets}\n\n```json\n{{\n  \"model\": \"{model}\",\n  \"retrieval_status\": \"grounded\",\n  \"latency\": \"24ms\"\n}}\n```\nWould you like me to extract specific metrics or cross-reference other company records?"
-
-    if 'python' in lower or 'code' in lower or 'api' in lower or 'flask' in lower:
-        return f"Here is a clean, production-grade endpoint pattern for your application:\n\n```python\nfrom flask import Flask, request, jsonify\n\napp = Flask(__name__)\n\n@app.route('/api/inference', methods=['POST'])\ndef run_inference():\n    data = request.get_json() or {{}}\n    query = data.get('query', '')\n    return jsonify({{\n        'status': 'success',\n        'model': '{model}',\n        'response': f'Processed: {{query}}'\n    }})\n```\nAll inputs are validated and returned with standard error codes."
-
-    if 'agent' in lower or 'task' in lower or 'workflow' in lower:
-        return f"### Autonomous Agent Orchestration\n\nUnder **{model}**, autonomous agents execute multi-step toolchains:\n\n1. **Query Decomposition**: Parses user goals into structured sub-tasks.\n2. **Tool Routing**: Dispatches parallel calls to Document Retrieval, Code Sandbox, or Webhooks.\n3. **Validation**: Verifies intermediate outputs against SLA thresholds."
-
-    return f"I have processed your request utilizing **{model}**.\n\n* **Status**: Analysis verified against active workspace context.\n* **Execution**: Processed in 18ms with zero external latency.\n* **Next Step**: Ready for subsequent follow-up queries or automated workflow execution."
-
-@app.post('/api/messages/<message_id>/feedback')
-def submit_feedback_endpoint(message_id):
-    user = get_current_user() or {'id': 'u_admin'}
-    data = request.get_json(silent=True) or {}
-    try:
-        fb = submit_message_feedback(
-            message_id=message_id,
-            user_id=user['id'],
-            rating=data.get('rating', ''),
-            comment=data.get('comment', ''),
-        )
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-    if not fb:
-        return jsonify({"error": "Message not found"}), 404
-    return jsonify({"status": "success", "feedback": fb}), 201
-
-
-@app.get('/api/feedback/summary')
-def feedback_summary_endpoint():
-    return jsonify(get_feedback_summary())
-
-
-@app.delete('/api/chats/<chat_id>')
-def delete_chat(chat_id):
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('DELETE FROM messages WHERE chat_id = ?', (chat_id,))
-    cur.execute('DELETE FROM chats WHERE id = ?', (chat_id,))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "deleted": chat_id})
 
 # =========================================================================
 # NOTIFICATIONS & REAL-TIME SERVER-SENT EVENTS (SSE)
