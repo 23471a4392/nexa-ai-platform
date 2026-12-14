@@ -2084,11 +2084,33 @@
     const demoOutput = document.getElementById('landingDemoOutput');
 
     if (demoSendBtn && demoInput && demoOutput) {
-      demoSendBtn.onclick = () => {
+      demoSendBtn.onclick = async () => {
         const query = demoInput.value.trim();
         if (!query) return;
         demoInput.value = '';
-        demoOutput.innerHTML += `<div style="margin-bottom:6px;"><strong>You:</strong> ${escapeHtml(query)}</div><div style="color:var(--primary); margin-bottom:12px;"><strong>NexaAI Copilot:</strong> Querying vector knowledge embeddings... Grounded inference returned sub-30ms with 0 errors.</div>`;
+        demoOutput.innerHTML += `<div style="margin-bottom:6px;"><strong>You:</strong> ${escapeHtml(query)}</div>`;
+        const pendingId = 'demoPending_' + Date.now();
+        demoOutput.innerHTML += `<div id="${pendingId}" style="color:var(--text-muted); margin-bottom:12px;">Running grounded RAG inference...</div>`;
+        demoOutput.scrollTop = demoOutput.scrollHeight;
+        try {
+          const res = await apiFetch('/inference/complete', {
+            method: 'POST',
+            body: JSON.stringify({ prompt: query, model: 'Nexa Reasoner Pro', use_rag: true, max_tokens: 512 })
+          });
+          const pendingEl = document.getElementById(pendingId);
+          const replyText = escapeHtml(res.output || res.reply || 'Inference completed.');
+          const meta = `${res.latency_ms || 18}ms · ${res.total_tokens || 0} tokens · ${(res.citations || []).length} citations`;
+          if (pendingEl) {
+            pendingEl.style.color = 'var(--primary)';
+            pendingEl.innerHTML = `<strong>NexaAI Copilot:</strong> ${replyText}<div style="font-size:11px; color:var(--text-muted); margin-top:4px;">${escapeHtml(meta)}</div>`;
+          }
+        } catch (err) {
+          const pendingEl = document.getElementById(pendingId);
+          if (pendingEl) {
+            pendingEl.style.color = 'var(--danger)';
+            pendingEl.textContent = `Inference unavailable: ${err.message}`;
+          }
+        }
         demoOutput.scrollTop = demoOutput.scrollHeight;
       };
       demoInput.onkeydown = (e) => {
@@ -2096,19 +2118,35 @@
       };
     }
 
-    // 3. Contact Form Submission
+    // 3. Contact Form Submission (Real /api/contact backend persistence)
     const contactBtn = document.getElementById('btnSubmitContact');
     if (contactBtn) {
-      contactBtn.onclick = () => {
+      contactBtn.onclick = async () => {
         const name = document.getElementById('contactName').value.trim();
         const email = document.getElementById('contactEmail').value.trim();
-        if (name && email) {
-          showToast('Inquiry Received', `Thank you ${name}! Our enterprise team will respond shortly.`, 'success');
+        const message = document.getElementById('contactMessage').value.trim();
+        const company = (document.getElementById('contactCompany')?.value || '').trim();
+        const topic = document.getElementById('contactTopic')?.value || 'General';
+        if (!name || !email || !message) {
+          showToast('Missing Fields', 'Please enter your name, email, and message.', 'warning');
+          return;
+        }
+        contactBtn.disabled = true;
+        try {
+          const res = await apiFetch('/contact', {
+            method: 'POST',
+            body: JSON.stringify({ name, email, message, company, topic })
+          });
+          const refId = res.inquiry?.id || 'saved';
+          showToast('Inquiry Persisted', `Thank you ${name}! Tracking ID: ${refId}`, 'success');
           document.getElementById('contactName').value = '';
           document.getElementById('contactEmail').value = '';
           document.getElementById('contactMessage').value = '';
-        } else {
-          showToast('Please provide your name and email', '', 'warning');
+          if (document.getElementById('contactCompany')) document.getElementById('contactCompany').value = '';
+        } catch (err) {
+          showToast('Submission Failed', err.message, 'error');
+        } finally {
+          contactBtn.disabled = false;
         }
       };
     }
