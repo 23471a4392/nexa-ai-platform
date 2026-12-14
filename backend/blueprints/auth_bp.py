@@ -1,6 +1,7 @@
 """Authentication and session management routes."""
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
@@ -16,6 +17,44 @@ from services.token_service import (
 from utils.validators import validate_email, validate_enum, validate_non_empty_str, validate_password_strength
 
 auth_bp = Blueprint("auth_bp", __name__)
+
+DEMO_ROLE_EMAILS = {
+    'admin': 'admin@nexa.ai',
+    'engineer': 'engineer@nexa.ai',
+    'knowledge_manager': 'knowledge@nexa.ai',
+    'operator': 'operator@nexa.ai',
+    'member': 'member@nexa.ai',
+}
+
+
+def _serialize_user(user) -> dict:
+    """Extract safe public user profile fields without credentials."""
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "name": user["name"],
+        "role": user["role"],
+        "role_title": user["role_title"],
+        "initials": user["initials"],
+        "avatar_photo": user["avatar_photo"],
+    }
+
+
+def _issue_auth_session_response(user_profile: dict, *, status_code: int = 200):
+    """Mint a persistent HMAC session token and return the standard auth envelope."""
+    session_info = issue_session_token(
+        user_profile["id"],
+        ip_address=request.remote_addr or '',
+        user_agent=request.headers.get('User-Agent', ''),
+    )
+    token = session_info['token']
+    SESSIONS[token] = user_profile["id"]
+    return jsonify({
+        "status": "success",
+        "token": token,
+        "expires_at": session_info['expires_at'],
+        "user": user_profile,
+    }), status_code
 
 
 @auth_bp.post('/api/auth/register')
@@ -71,28 +110,16 @@ def auth_register():
     conn.commit()
     conn.close()
 
-    session_info = issue_session_token(
-        user_id,
-        ip_address=request.remote_addr or '',
-        user_agent=request.headers.get('User-Agent', ''),
-    )
-    token = session_info['token']
-    SESSIONS[token] = user_id
-
-    return jsonify({
-        "status": "success",
-        "token": token,
-        "expires_at": session_info['expires_at'],
-        "user": {
-            "id": user_id,
-            "email": email,
-            "name": name,
-            "role": role,
-            "role_title": role_title,
-            "initials": initials,
-            "avatar_photo": photo,
-        },
-    }), 201
+    user_profile = {
+        "id": user_id,
+        "email": email,
+        "name": name,
+        "role": role,
+        "role_title": role_title,
+        "initials": initials,
+        "avatar_photo": photo,
+    }
+    return _issue_auth_session_response(user_profile, status_code=201)
 
 
 @auth_bp.post('/api/auth/login')
@@ -120,30 +147,41 @@ def auth_login():
     if needs_rehash(user['password_hash']):
         cur.execute('UPDATE users SET password_hash = ? WHERE id = ?', (hash_password(password), user['id']))
         conn.commit()
+    user_profile = _serialize_user(user)
     conn.close()
+    return _issue_auth_session_response(user_profile, status_code=200)
 
-    session_info = issue_session_token(
-        user['id'],
-        ip_address=request.remote_addr or '',
-        user_agent=request.headers.get('User-Agent', ''),
-    )
-    token = session_info['token']
-    SESSIONS[token] = user['id']
 
-    return jsonify({
-        "status": "success",
-        "token": token,
-        "expires_at": session_info['expires_at'],
-        "user": {
-            "id": user['id'],
-            "email": user['email'],
-            "name": user['name'],
-            "role": user['role'],
-            "role_title": user['role_title'],
-            "initials": user['initials'],
-            "avatar_photo": user['avatar_photo'],
-        },
-    })
+@auth_bp.post('/api/auth/demo-login')
+def auth_demo_login():
+    """Issue a sandboxed demo session for a built-in persona when demo auth is enabled."""
+    env_mode = os.environ.get('NEXA_ENV', 'development').strip().lower()
+    demo_override = os.environ.get('NEXA_ENABLE_DEMO_AUTH', '').strip() == '1'
+    if env_mode == 'production' and not demo_override:
+        return jsonify({"error": "Demo authentication is disabled in production"}), 403
+
+    data = request.get_json(silent=True) or {}
+    role = (data.get('role') or '').strip().lower()
+    email = DEMO_ROLE_EMAILS.get(role)
+    if not email:
+        return jsonify({"error": "Unsupported demo role requested"}), 400
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute('SELECT * FROM users WHERE email = ?', (email,))
+    user = cur.fetchone()
+    if not user:
+        conn.close()
+        return jsonify({"error": "Demo account not initialized"}), 404
+    if 'is_active' in user.keys() and user['is_active'] == 0:
+        conn.close()
+        return jsonify({"error": "Account has been deactivated"}), 403
+
+    user_profile = _serialize_user(user)
+    log_audit(conn, user['id'], user['name'], 'USER_DEMO_LOGIN', f"Demo role switch to {role}")
+    conn.commit()
+    conn.close()
+    return _issue_auth_session_response(user_profile, status_code=200)
 
 
 @auth_bp.get('/api/auth/me')
@@ -151,17 +189,7 @@ def auth_me():
     user = get_current_user()
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
-    return jsonify({
-        "user": {
-            "id": user['id'],
-            "email": user['email'],
-            "name": user['name'],
-            "role": user['role'],
-            "role_title": user['role_title'],
-            "initials": user['initials'],
-            "avatar_photo": user['avatar_photo'],
-        }
-    })
+    return jsonify({"user": _serialize_user(user)})
 
 
 @auth_bp.post('/api/auth/logout')

@@ -1,6 +1,7 @@
 """Users, team management, profile, and workspace metadata routes."""
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
@@ -107,7 +108,7 @@ def invite_user():
         'member': 'Enterprise Solutions Analyst',
     }
     role_title = role_titles.get(role, 'Enterprise Member')
-    default_pwd = 'password123'
+    temporary_credential = (data.get('password') or '').strip() or secrets.token_urlsafe(16)
     photo = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
 
     cur.execute(
@@ -115,7 +116,7 @@ def invite_user():
         INSERT INTO users (id, email, password_hash, name, role, role_title, initials, avatar_photo, workspace_id, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''',
-        (user_id, email, hash_password(default_pwd), name, role, role_title, initials, photo, 'ws_enterprise_1', now),
+        (user_id, email, hash_password(temporary_credential), name, role, role_title, initials, photo, 'ws_enterprise_1', now),
     )
 
     log_audit(conn, user['id'], user['name'], 'USER_INVITE', f"Invited {name} ({email}) as {role}")
