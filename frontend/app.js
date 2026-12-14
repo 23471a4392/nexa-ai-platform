@@ -1757,8 +1757,10 @@
               </div>
               <div style="background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:10px; font-size:12px; color:var(--text-secondary); line-height:1.5; margin-bottom:10px; max-height:110px; overflow-y:auto; white-space:pre-wrap;">${escapeHtml(p.template)}</div>
             </div>
-            <div style="display:flex; gap:6px;">
-              <button class="btn btn-secondary btn-sm btnCopyPrompt" data-template="${escapeHtml(p.template)}" style="flex:1;">Copy</button>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm btnRenderPrompt" data-id="${p.id}">Render</button>
+              <button class="btn btn-secondary btn-sm btnPromptVersions" data-id="${p.id}">History</button>
+              <button class="btn btn-outline btn-sm btnCopyPrompt" data-template="${escapeHtml(p.template)}" style="flex:1;">Copy</button>
               <button class="btn btn-danger btn-sm btnDeletePrompt" data-id="${p.id}">✕</button>
             </div>
           </div>
@@ -1768,6 +1770,66 @@
 
     document.querySelectorAll('.btnCopyPrompt').forEach(btn => {
       btn.onclick = () => copyToClipboard(btn.dataset.template, 'Prompt template copied!');
+    });
+
+    document.querySelectorAll('.btnRenderPrompt').forEach(btn => {
+      btn.onclick = () => {
+        const prompt = state.prompts.find(p => p.id === btn.dataset.id);
+        if (!prompt) return;
+        const vars = prompt.variables || [];
+        const body = `
+          <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">Provide JSON variable map for slots: ${escapeHtml(vars.join(', ') || 'none')}</div>
+          <div class="form-group">
+            <label class="form-label">Variables (JSON):</label>
+            <textarea class="form-textarea" id="renderVarsJson">{${vars.map(v => `"${escapeHtml(v)}": "sample_${escapeHtml(v)}"`).join(', ')}}</textarea>
+          </div>
+          <div id="renderedPromptPreviewBox" style="display:none; padding:10px; background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:6px; font-size:12.5px; white-space:pre-wrap;"></div>
+        `;
+        const footer = `
+          <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>
+          <button class="btn btn-primary btn-sm" id="btnExecPromptRender">Render Template</button>
+        `;
+        setupGenericModal(`Render: ${prompt.title}`, body, footer);
+        document.getElementById('btnExecPromptRender').onclick = async () => {
+          const out = document.getElementById('renderedPromptPreviewBox');
+          out.style.display = 'block';
+          try {
+            const variables = JSON.parse(document.getElementById('renderVarsJson').value || '{}');
+            const res = await apiFetch(`/prompts/${prompt.id}/render`, {
+              method: 'POST',
+              body: JSON.stringify({ variables, strict: false })
+            });
+            out.textContent = res.rendered || '';
+          } catch (err) {
+            out.textContent = `Render error: ${err.message}`;
+          }
+        };
+      };
+    });
+
+    document.querySelectorAll('.btnPromptVersions').forEach(btn => {
+      btn.onclick = async () => {
+        const prompt = state.prompts.find(p => p.id === btn.dataset.id);
+        if (!prompt) return;
+        setupGenericModal(`Version History: ${prompt.title}`, '<div id="promptVerList" style="font-size:13px;">Loading versions...</div>', '<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>');
+        try {
+          const res = await apiFetch(`/prompts/${prompt.id}/versions`);
+          const box = document.getElementById('promptVerList');
+          const versions = res.versions || [];
+          box.innerHTML = versions.length ? versions.map(v => `
+            <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
+                <strong>v${v.version} — ${escapeHtml(v.commit_note || 'Update')}</strong>
+                <span style="color:var(--text-muted);">${escapeHtml(v.author_name || '')}</span>
+              </div>
+              <pre style="font-size:11.5px; white-space:pre-wrap; margin:0; color:var(--text-secondary);">${escapeHtml(v.template)}</pre>
+            </div>
+          `).join('') : '<div>No recorded revisions yet.</div>';
+        } catch (err) {
+          const box = document.getElementById('promptVerList');
+          if (box) box.textContent = `Error: ${err.message}`;
+        }
+      };
     });
 
     document.querySelectorAll('.btnDeletePrompt').forEach(btn => {
@@ -1784,41 +1846,62 @@
     });
   }
 
-  function renderPromptsEval(container) {
+  async function renderPromptsEval(container) {
     container.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
             <div class="card-title">Prompt Benchmark Evaluation Matrix</div>
-            <div class="card-subtitle">Side-by-side comparative accuracy against test queries</div>
+            <div class="card-subtitle">Automated evaluation suites scored via /api/evaluations</div>
           </div>
-          <button class="btn btn-primary btn-sm" id="btnRunBenchmarkTest">Run Evaluation</button>
+          <button class="btn btn-primary btn-sm" id="btnRunBenchmarkTest">Run Live Evaluation</button>
         </div>
-        <div class="grid-2">
-          <div style="background:var(--bg-surface); padding:16px; border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
-            <div style="font-weight:700; color:var(--primary); margin-bottom:8px;">Variant A (Baseline)</div>
-            <div style="font-size:12px; margin-bottom:10px; background:var(--bg-body); padding:8px; border-radius:var(--radius-sm);">"Summarize the financial statements in 3 bullets."</div>
-            <div style="font-size:12px; display:flex; flex-direction:column; gap:4px;">
-              <div>Factuality: <strong>94.8%</strong></div>
-              <div>Latency: <strong>1.14s</strong></div>
-              <div>Token Usage: <strong>412 tokens</strong></div>
-            </div>
-          </div>
-          <div style="background:var(--bg-surface); padding:16px; border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
-            <div style="font-weight:700; color:var(--primary); margin-bottom:8px;">Variant B (Optimized)</div>
-            <div style="font-size:12px; margin-bottom:10px; background:var(--bg-body); padding:8px; border-radius:var(--radius-sm);">"Act as a CFO. Extract top 3 revenue anomalies with numeric citations."</div>
-            <div style="font-size:12px; display:flex; flex-direction:column; gap:4px;">
-              <div>Factuality: <strong>99.4% (+4.6%)</strong></div>
-              <div>Latency: <strong>0.92s (19% faster)</strong></div>
-              <div>Token Usage: <strong>318 tokens (+22%)</strong></div>
-            </div>
-          </div>
-        </div>
+        <div id="evalHistoryBox" style="font-size:13px; color:var(--text-muted);">Loading benchmark runs...</div>
       </div>
     `;
 
-    document.getElementById('btnRunBenchmarkTest').onclick = () => {
-      showToast('Evaluation Finished', 'Variant B scored 99.4% composite accuracy', 'success');
+    async function loadEvals() {
+      const box = document.getElementById('evalHistoryBox');
+      if (!box) return;
+      try {
+        const evals = await apiFetch('/evaluations?limit=10');
+        const list = Array.isArray(evals) ? evals : (evals.evaluations || []);
+        box.innerHTML = list.length ? list.map(ev => `
+          <div style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong>${escapeHtml(ev.model || 'Nexa Reasoner Pro')} · Eval ${escapeHtml(ev.id || '')}</strong>
+              <span class="badge badge-success">Score ${(Number(ev.average_score || 0) * 100).toFixed(1)}% · Passed ${ev.passed_cases || 0}/${ev.total_cases || 0}</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-secondary);">Created: ${escapeHtml((ev.created_at || '').slice(0, 19))}</div>
+          </div>
+        `).join('') : '<div style="padding:12px;">No evaluation benchmarks executed yet. Click Run Live Evaluation to score cases.</div>';
+      } catch (err) {
+        box.innerHTML = `<div style="color:var(--danger);">Unable to load evaluations: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+    await loadEvals();
+
+    document.getElementById('btnRunBenchmarkTest').onclick = async () => {
+      try {
+        const firstPrompt = state.prompts[0];
+        const res = await apiFetch('/evaluations', {
+          method: 'POST',
+          body: JSON.stringify({
+            model: 'Nexa Reasoner Pro',
+            prompt_id: firstPrompt ? firstPrompt.id : null,
+            template: firstPrompt ? firstPrompt.template : 'Answer {{topic}} accurately with security compliance.',
+            cases: [
+              { input: { topic: 'SOC2 compliance' }, expected_keywords: ['security', 'compliance'] },
+              { input: { topic: 'RAG indexing' }, expected_keywords: ['Answer', 'accurately'] }
+            ]
+          })
+        });
+        const ev = res.evaluation || {};
+        showToast('Evaluation Complete', `Composite Score ${(Number(ev.average_score || 0) * 100).toFixed(1)}%`, 'success');
+        await loadEvals();
+      } catch (err) {
+        showToast('Evaluation Failed', err.message, 'danger');
+      }
     };
   }
 
