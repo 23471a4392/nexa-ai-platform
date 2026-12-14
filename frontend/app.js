@@ -941,10 +941,13 @@
           <div style="font-weight:700; font-size:16px;">Enterprise Team & Role Governance</div>
           <div style="font-size:12px; color:var(--text-muted);">Manage member privileges and RBAC access</div>
         </div>
-        <button class="btn btn-primary btn-sm" id="btnInviteTeam">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          <span>Invite Team Member</span>
-        </button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-secondary btn-sm" id="btnEditMyProfile">Edit My Profile</button>
+          <button class="btn btn-primary btn-sm" id="btnInviteTeam">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Invite Team Member</span>
+          </button>
+        </div>
       </div>
 
       <div class="table-container">
@@ -952,10 +955,11 @@
           <thead>
             <tr>
               <th>Member</th>
-              <th>Role</th>
+              <th>Title</th>
               <th>Email</th>
-              <th>Access Level</th>
-              <th>Member Since</th>
+              <th>Access Role</th>
+              <th>Status</th>
+              <th style="text-align:right;">Governance</th>
             </tr>
           </thead>
           <tbody>
@@ -971,14 +975,87 @@
                 </td>
                 <td>${escapeHtml(m.role_title || m.role)}</td>
                 <td style="color:var(--text-secondary);">${escapeHtml(m.email)}</td>
-                <td><span class="badge ${m.role === 'admin' ? 'badge-primary' : 'badge-neutral'}">${escapeHtml(m.role)}</span></td>
-                <td style="font-size:12px; color:var(--text-muted);">${(m.created_at || '').slice(0, 10)}</td>
+                <td>
+                  <select class="form-select team-role-select" data-id="${m.id}" style="padding:3px 6px; font-size:11.5px; width:145px;">
+                    ${['admin', 'engineer', 'knowledge_manager', 'operator', 'member'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${r}</option>`).join('')}
+                  </select>
+                </td>
+                <td><span class="badge ${m.is_active === 0 ? 'badge-warning' : 'badge-success'}">${m.is_active === 0 ? 'Deactivated' : 'Active'}</span></td>
+                <td style="text-align:right;">
+                  <button class="btn btn-outline btn-sm btnDeactivateUser" data-id="${m.id}" ${m.is_active === 0 || (state.currentUser && state.currentUser.id === m.id) ? 'disabled' : ''}>Deactivate</button>
+                </td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
     `;
+
+    document.querySelectorAll('.team-role-select').forEach(sel => {
+      sel.onchange = async () => {
+        try {
+          await apiFetch(`/users/${sel.dataset.id}/role`, {
+            method: 'PATCH',
+            body: JSON.stringify({ role: sel.value })
+          });
+          showToast('Role Updated', `Assigned ${sel.value}`, 'success');
+          await loadInitialData();
+          renderTeam(container);
+        } catch (err) {
+          showToast('Role Change Failed', err.message, 'danger');
+        }
+      };
+    });
+
+    document.querySelectorAll('.btnDeactivateUser').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch(`/users/${btn.dataset.id}/deactivate`, { method: 'POST' });
+          showToast('Member Deactivated', '', 'info');
+          await loadInitialData();
+          renderTeam(container);
+        } catch (err) {
+          showToast('Deactivation Failed', err.message, 'danger');
+        }
+      };
+    });
+
+    const btnMyProf = document.getElementById('btnEditMyProfile');
+    if (btnMyProf) {
+      btnMyProf.onclick = () => {
+        const me = state.currentUser || {};
+        const body = `
+          <div class="form-group">
+            <label class="form-label">Display Name:</label>
+            <input type="text" class="form-input" id="editMeName" value="${escapeHtml(me.name || '')}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Role Title:</label>
+            <input type="text" class="form-input" id="editMeTitle" value="${escapeHtml(me.role_title || '')}">
+          </div>
+        `;
+        const footer = `<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button><button class="btn btn-primary btn-sm" id="btnSaveMyProfile">Save Profile</button>`;
+        setupGenericModal('Edit My Profile', body, footer);
+        document.getElementById('btnSaveMyProfile').onclick = async () => {
+          try {
+            const res = await apiFetch('/users/me/profile', {
+              method: 'PUT',
+              body: JSON.stringify({
+                name: document.getElementById('editMeName').value.trim(),
+                role_title: document.getElementById('editMeTitle').value.trim()
+              })
+            });
+            if (res.user) state.currentUser = { ...state.currentUser, ...res.user };
+            closeGenericModal();
+            showToast('Profile Saved', '', 'success');
+            await loadInitialData();
+            renderTeam(container);
+          } catch (err) {
+            showToast('Save Failed', err.message, 'danger');
+          }
+        };
+      };
+    }
 
     document.getElementById('btnInviteTeam').onclick = () => {
       const body = `
