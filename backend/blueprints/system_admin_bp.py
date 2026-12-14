@@ -13,6 +13,7 @@ from services.backup_service import create_workspace_snapshot, verify_snapshot_c
 from services.contact_service import list_contact_inquiries, submit_contact_inquiry, update_inquiry_status
 from services.feature_flags_service import evaluate_flag, list_feature_flags, upsert_feature_flag
 from services.metrics_service import metrics_collector, render_prometheus_text
+from services.openapi_spec import build_openapi_spec, render_docs_html
 from services.rbac_service import enforce_permission, get_rbac_matrix, get_role_permissions
 from services.settings_service import get_workspace_settings, update_workspace_settings
 
@@ -229,3 +230,15 @@ def rate_limit_status():
         "default_limit_per_minute": current_app.config.get("RATE_LIMIT_MAX", 120),
         "stats": rate_limiter.stats(),
     })
+
+
+@system_admin_bp.get('/api/openapi.json')
+def openapi_spec_endpoint():
+    """Return dynamically generated OpenAPI 3.0.3 schema for all REST endpoints."""
+    return jsonify(build_openapi_spec(current_app))
+
+
+@system_admin_bp.get('/api/docs')
+def swagger_docs_endpoint():
+    """Serve interactive OpenAPI Swagger UI documentation page."""
+    return Response(render_docs_html('/api/openapi.json'), mimetype='text/html; charset=utf-8')
