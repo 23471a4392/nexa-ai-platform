@@ -1369,8 +1369,11 @@
               </div>
             </div>
 
-            <div style="display:flex; gap:6px;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button class="btn btn-primary btn-sm btnRunAgent" data-id="${ag.id}" style="flex:1;">Test Run</button>
+              <button class="btn btn-secondary btn-sm btnAgentRuns" data-id="${ag.id}">Runs</button>
+              <button class="btn btn-outline btn-sm btnEditAgent" data-id="${ag.id}">Edit</button>
+              <button class="btn btn-outline btn-sm btnCloneAgent" data-id="${ag.id}">Clone</button>
               <button class="btn btn-secondary btn-sm btnToggleAgent" data-id="${ag.id}">${ag.status === 'Active' ? 'Pause' : 'Activate'}</button>
               <button class="btn btn-danger btn-sm btnDeleteAgent" data-id="${ag.id}">✕</button>
             </div>
@@ -1469,6 +1472,95 @@
             term.textContent += `> Error: ${err.message}\n`;
           }
         };
+      };
+    });
+
+    document.querySelectorAll('.btnAgentRuns').forEach(btn => {
+      btn.onclick = async () => {
+        const ag = state.agents.find(a => a.id === btn.dataset.id);
+        if (!ag) return;
+        setupGenericModal(`Run History: ${ag.name}`, '<div id="agentRunsModalList" style="font-size:13px; color:var(--text-muted);">Loading execution logs...</div>', '<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>');
+        try {
+          const data = await apiFetch(`/agents/${ag.id}/runs?limit=15`);
+          const runs = data.runs || [];
+          const box = document.getElementById('agentRunsModalList');
+          if (!box) return;
+          box.innerHTML = runs.length ? runs.map(r => `
+            <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                <span class="badge ${r.status === 'Completed' ? 'badge-success' : 'badge-warning'}">${escapeHtml(r.status || 'Completed')}</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">${r.latency_ms || 0}ms · ${escapeHtml((r.created_at || '').slice(0, 19))}</span>
+              </div>
+              <div style="font-weight:600; color:var(--text-main); margin-bottom:2px;">${escapeHtml(r.task_input || '')}</div>
+              <div style="font-size:12px; color:var(--text-secondary);">${escapeHtml((r.result_text || '').slice(0, 200))}</div>
+            </div>
+          `).join('') : '<div>No runs recorded yet. Click Test Run to execute this agent.</div>';
+        } catch (err) {
+          const box = document.getElementById('agentRunsModalList');
+          if (box) box.textContent = `Error loading runs: ${err.message}`;
+        }
+      };
+    });
+
+    document.querySelectorAll('.btnEditAgent').forEach(btn => {
+      btn.onclick = () => {
+        const ag = state.agents.find(a => a.id === btn.dataset.id);
+        if (!ag) return;
+        const body = `
+          <div class="form-group">
+            <label class="form-label">Agent Name:</label>
+            <input type="text" class="form-input" id="editAgName" value="${escapeHtml(ag.name)}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Role Category:</label>
+            <input type="text" class="form-input" id="editAgRole" value="${escapeHtml(ag.role)}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Model:</label>
+            <input type="text" class="form-input" id="editAgModel" value="${escapeHtml(ag.model)}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">System Instructions:</label>
+            <textarea class="form-textarea" id="editAgPrompt">${escapeHtml(ag.system_prompt || '')}</textarea>
+          </div>
+        `;
+        const footer = `
+          <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+          <button class="btn btn-primary btn-sm" id="btnSaveAgentEdit">Save Changes</button>
+        `;
+        setupGenericModal(`Edit Agent: ${ag.name}`, body, footer);
+        document.getElementById('btnSaveAgentEdit').onclick = async () => {
+          try {
+            await apiFetch(`/agents/${ag.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                name: document.getElementById('editAgName').value.trim(),
+                role: document.getElementById('editAgRole').value.trim(),
+                model: document.getElementById('editAgModel').value.trim(),
+                system_prompt: document.getElementById('editAgPrompt').value.trim()
+              })
+            });
+            showToast('Agent Updated', '', 'success');
+            closeGenericModal();
+            await loadInitialData();
+            renderAgents(container);
+          } catch (err) {
+            showToast('Update failed', err.message, 'danger');
+          }
+        };
+      };
+    });
+
+    document.querySelectorAll('.btnCloneAgent').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          const res = await apiFetch(`/agents/${btn.dataset.id}/clone`, { method: 'POST', body: JSON.stringify({}) });
+          showToast('Agent Cloned', res.agent?.name || 'Copy created', 'success');
+          await loadInitialData();
+          renderAgents(container);
+        } catch (err) {
+          showToast('Clone failed', err.message, 'danger');
+        }
       };
     });
 
