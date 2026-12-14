@@ -112,6 +112,7 @@ from services.experiment_service import (
 )
 from services.backup_service import create_workspace_snapshot, verify_snapshot_checksum
 from services.metrics_service import metrics_collector, register_metrics_middleware, render_prometheus_text
+from services.contact_service import list_contact_inquiries, submit_contact_inquiry, update_inquiry_status
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -2001,6 +2002,51 @@ def admin_backup_verify_endpoint():
     payload = request.get_json(silent=True) or {}
     valid = verify_snapshot_checksum(payload)
     return jsonify({"valid": valid, "status": "verified" if valid else "tampered_or_invalid"})
+
+
+@app.post('/api/contact')
+def submit_contact_endpoint():
+    """Persist public landing page contact inquiry and alert operators."""
+    payload = request.get_json(silent=True) or {}
+    record = submit_contact_inquiry(
+        name=payload.get('name', ''),
+        email=payload.get('email', ''),
+        message=payload.get('message', ''),
+        company=payload.get('company', ''),
+        topic=payload.get('topic', 'General'),
+    )
+    conn = get_db()
+    for recipient in ('u_admin', 'u_operator'):
+        create_notification(
+            conn,
+            recipient,
+            'system',
+            f"New Contact Inquiry: {record['topic']}",
+            f"{record['name']} ({record['email']}) submitted an inquiry.",
+            'info',
+        )
+    log_audit(conn, 'system', record['name'], 'CONTACT_SUBMITTED', f"Inquiry {record['id']} submitted")
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "inquiry": record}), 201
+
+
+@app.get('/api/contact')
+def list_contact_endpoint():
+    user = get_current_user()
+    enforce_permission(user, 'audit:read')
+    status = request.args.get('status')
+    inquiries = list_contact_inquiries(status=status)
+    return jsonify({"inquiries": inquiries, "total": len(inquiries)})
+
+
+@app.patch('/api/contact/<inquiry_id>')
+def update_contact_endpoint(inquiry_id):
+    user = get_current_user()
+    enforce_permission(user, 'audit:read')
+    payload = request.get_json(silent=True) or {}
+    updated = update_inquiry_status(inquiry_id, payload.get('status', ''))
+    return jsonify({"status": "success", "inquiry": updated})
 
 
 @app.get('/api/experiments')
