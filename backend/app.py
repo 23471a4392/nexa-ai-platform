@@ -113,6 +113,7 @@ from services.experiment_service import (
 from services.backup_service import create_workspace_snapshot, verify_snapshot_checksum
 from services.metrics_service import metrics_collector, register_metrics_middleware, render_prometheus_text
 from services.contact_service import list_contact_inquiries, submit_contact_inquiry, update_inquiry_status
+from services.global_search import unified_search
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -2047,6 +2048,16 @@ def update_contact_endpoint(inquiry_id):
     payload = request.get_json(silent=True) or {}
     updated = update_inquiry_status(inquiry_id, payload.get('status', ''))
     return jsonify({"status": "success", "inquiry": updated})
+
+
+@app.get('/api/search')
+def unified_search_endpoint():
+    """Unified spotlight search across workspace documents, agents, prompts, chats, and tasks."""
+    q = request.args.get('q', '')
+    raw_types = request.args.get('types', '')
+    types = [t for t in raw_types.split(',') if t.strip()] if raw_types.strip() else None
+    limit = request.args.get('limit', 20, type=int) or 20
+    return jsonify(unified_search(q, types=types, limit=limit))
 
 
 @app.get('/api/experiments')
