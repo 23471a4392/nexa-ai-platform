@@ -1040,7 +1040,9 @@
                   <div style="display:flex; align-items:center; gap:8px;">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--primary);"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                     <span>${escapeHtml(d.name)}</span>
+                    <span class="badge badge-neutral" style="font-size:10px;">v${d.version || 1}</span>
                   </div>
+                  ${(d.tags || []).length ? `<div style="margin-top:4px; display:flex; gap:4px; flex-wrap:wrap;">${(d.tags || []).map(t => `<span class="badge badge-primary" style="font-size:10px;">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                 </td>
                 <td><span class="badge badge-neutral">${escapeHtml(d.doc_type)}</span></td>
                 <td>${escapeHtml(d.size_bytes)}</td>
@@ -1050,6 +1052,7 @@
                 <td style="text-align:right;">
                   <div style="display:inline-flex; gap:6px;">
                     <button class="btn btn-secondary btn-sm btnPreviewDoc" data-id="${d.id}">Preview</button>
+                    <button class="btn btn-outline btn-sm btnEditDocTags" data-id="${d.id}">Tags</button>
                     <button class="btn btn-outline btn-sm btnReindexDoc" data-id="${d.id}">Re-index</button>
                     <button class="btn btn-danger btn-sm btnDeleteDoc" data-id="${d.id}">✕</button>
                   </div>
@@ -1114,30 +1117,51 @@
       };
     }
 
-    document.getElementById('btnExportDocs').onclick = () => {
-      const csv = 'ID,Name,Type,Size,Vectors,Chunks,Status\n' + state.documents.map(d => `"${d.id}","${d.name}","${d.doc_type}","${d.size_bytes}",${d.vectors_count},${d.chunks_count},"${d.status}"`).join('\n');
-      downloadFile('nexa_document_catalog.csv', csv, 'text/csv');
-      showToast('Catalog Exported', '', 'success');
+    document.getElementById('btnExportDocs').onclick = async () => {
+      try {
+        const res = await fetch('/api/documents/export?format=csv');
+        if (!res.ok) throw new Error('Export failed');
+        const csv = await res.text();
+        downloadFile('nexa_document_catalog.csv', csv, 'text/csv');
+        showToast('Catalog Exported', 'Downloaded formula-safe CSV catalog from server.', 'success');
+      } catch (err) {
+        showToast('Export Failed', err.message, 'danger');
+      }
     };
 
     document.getElementById('btnUploadDoc').onclick = () => {
       const body = `
         <div class="form-group">
+          <label class="form-label">Upload File (PDF/JSON/CSV/HTML/MD/TXT) — Optional:</label>
+          <input type="file" class="form-input" id="inputUploadFile" accept=".txt,.md,.json,.csv,.html,.pdf">
+        </div>
+        <div class="form-group">
           <label class="form-label">Document Name:</label>
           <input type="text" class="form-input" id="inputNewDocName" placeholder="e.g. Q4_Strategy_Roadmap.pdf">
         </div>
-        <div class="form-group">
-          <label class="form-label">Document Format:</label>
-          <select class="form-select" id="selNewDocType">
-            <option value="PDF">PDF Document</option>
-            <option value="Markdown">Markdown (.md)</option>
-            <option value="TXT">Plain Text (.txt)</option>
-          </select>
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label class="form-label">Document Format:</label>
+            <select class="form-select" id="selNewDocType">
+              <option value="PDF">PDF Document</option>
+              <option value="Markdown">Markdown (.md)</option>
+              <option value="TXT">Plain Text (.txt)</option>
+              <option value="JSON">JSON (.json)</option>
+              <option value="CSV">CSV (.csv)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tags (comma-separated):</label>
+            <input type="text" class="form-input" id="inputNewDocTags" placeholder="rag, security, q4">
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label">Knowledge Content / Text:</label>
           <textarea class="form-textarea" id="inputNewDocContent" placeholder="Paste knowledge briefing text here..."></textarea>
         </div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-secondary);">
+          <input type="checkbox" id="chkRedactPii" checked> Automatically redact emails, phones & SSNs (PII protection)
+        </label>
       `;
       const footer = `
         <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
@@ -1145,15 +1169,32 @@
       `;
       setupGenericModal('Ingest Knowledge Document', body, footer);
       document.getElementById('btnSubmitUpload').onclick = async () => {
-        const name = document.getElementById('inputNewDocName').value.trim() || 'Untitled_Document.pdf';
+        const fileInput = document.getElementById('inputUploadFile');
+        const file = fileInput?.files?.[0];
+        const name = document.getElementById('inputNewDocName').value.trim() || (file ? file.name : 'Untitled_Document.pdf');
         const type = document.getElementById('selNewDocType').value;
+        const rawTags = document.getElementById('inputNewDocTags').value;
+        const tags = rawTags.split(',').map(t => t.trim()).filter(Boolean);
         const content = document.getElementById('inputNewDocContent').value.trim() || 'Document content indexed into vector space.';
+        const redactPii = Boolean(document.getElementById('chkRedactPii')?.checked);
         try {
-          await apiFetch('/documents', {
-            method: 'POST',
-            body: JSON.stringify({ name, type, content, size: `${(content.length / 1024).toFixed(1)} KB` })
-          });
-          showToast('Document Indexed', `${name} embeddings generated`, 'success');
+          if (file) {
+            const fd = new FormData();
+            fd.append('file', file);
+            const headers = state.token ? { Authorization: `Bearer ${state.token}` } : {};
+            const resp = await fetch('/api/documents/upload', { method: 'POST', headers, body: fd });
+            const resJson = await resp.json();
+            if (!resp.ok) throw new Error(resJson.error || 'Multipart upload failed');
+            if (tags.length && resJson.id) {
+              await apiFetch(`/documents/${resJson.id}/tags`, { method: 'PUT', body: JSON.stringify({ tags }) });
+            }
+          } else {
+            await apiFetch('/documents', {
+              method: 'POST',
+              body: JSON.stringify({ name, type, content, tags, redact_pii: redactPii, size: `${(content.length / 1024).toFixed(1)} KB` })
+            });
+          }
+          showToast('Document Indexed', `${name} chunks & vectors generated`, 'success');
           closeGenericModal();
           await loadInitialData();
           renderDocuments(container);
@@ -1162,6 +1203,36 @@
         }
       };
     };
+
+    document.querySelectorAll('.btnEditDocTags').forEach(btn => {
+      btn.onclick = () => {
+        const doc = state.documents.find(d => d.id === btn.dataset.id);
+        if (!doc) return;
+        const body = `
+          <div class="form-group">
+            <label class="form-label">Tags for ${escapeHtml(doc.name)} (comma-separated):</label>
+            <input type="text" class="form-input" id="inputEditDocTags" value="${escapeHtml((doc.tags || []).join(', '))}" placeholder="e.g. compliance, soc2, internal">
+          </div>
+        `;
+        const footer = `
+          <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button>
+          <button class="btn btn-primary btn-sm" id="btnSaveDocTags">Save Tags</button>
+        `;
+        setupGenericModal('Edit Document Tags', body, footer);
+        document.getElementById('btnSaveDocTags').onclick = async () => {
+          const tags = document.getElementById('inputEditDocTags').value.split(',').map(t => t.trim()).filter(Boolean);
+          try {
+            await apiFetch(`/documents/${doc.id}/tags`, { method: 'PUT', body: JSON.stringify({ tags }) });
+            showToast('Tags Updated', `${tags.length} tag(s) saved`, 'success');
+            closeGenericModal();
+            await loadInitialData();
+            renderDocuments(container);
+          } catch (err) {
+            showToast('Update Failed', err.message, 'danger');
+          }
+        };
+      };
+    });
 
     document.querySelectorAll('.btnPreviewDoc').forEach(btn => {
       btn.onclick = async () => {
