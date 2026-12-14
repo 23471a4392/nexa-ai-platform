@@ -154,15 +154,30 @@
     }, 3500);
   }
 
-  // --- Modals Helper ---
+  // --- Modals Helper with Focus Management ---
+  let lastFocusedTrigger = null;
+
   function openModal(modalId) {
     const el = document.getElementById(modalId);
-    if (el) el.classList.add('active');
+    if (!el) return;
+    lastFocusedTrigger = document.activeElement;
+    el.setAttribute('aria-hidden', 'false');
+    el.classList.add('active');
+    const firstFocusable = el.querySelector('input, select, textarea, button:not(.modal-close-btn)');
+    if (firstFocusable) {
+      setTimeout(() => firstFocusable.focus(), 20);
+    }
   }
 
   function closeModal(modalId) {
     const el = document.getElementById(modalId);
-    if (el) el.classList.remove('active');
+    if (!el) return;
+    el.classList.remove('active');
+    el.setAttribute('aria-hidden', 'true');
+    if (lastFocusedTrigger && typeof lastFocusedTrigger.focus === 'function') {
+      try { lastFocusedTrigger.focus(); } catch (e) {}
+      lastFocusedTrigger = null;
+    }
   }
 
   function setupGenericModal(title, bodyHtml, footerHtml) {
