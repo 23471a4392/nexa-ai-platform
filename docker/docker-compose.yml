@@ -1,5 +1,25 @@
 services:
-  backend:
-    build: ../backend
-    ports: ["8000:8000"]
-# nexa
+  nexa-ai:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: nexa-ai-platform
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      NEXA_ENV: "${NEXA_ENV:-production}"
+      NEXA_DB_PATH: "/app/database/nexa_platform.db"
+      NEXA_TOKEN_SECRET: "${NEXA_TOKEN_SECRET:-change-me-in-production}"
+      RATE_LIMIT_MAX: "${RATE_LIMIT_MAX:-120}"
+    volumes:
+      - nexa_db:/app/database
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  nexa_db:
