@@ -9,17 +9,17 @@
 
 | Metric | Initial Baseline | Current Status | Target |
 |---|---|---|---|
-| **Total Repo Source LOC** | 104,968 | 113,214 | > 115,000 |
-| **Core App Source LOC** *(excl. `backend/modules/`)* | 6,058 | 14,304 | > 18,000 |
-| **Total Added LOC (Net Core)** | 0 | +8,246 | +12,000+ |
-| **Total Removed LOC** | 0 | ~110 | — |
-| **Genuine Commits Completed** | 25 | 132+ (107+ new incl. merges) | 125+ (Target Met; continuing through PR #105) |
-| **Genuine PRs Created** | 4 | 58 (54 new) | 105+ (100+ new) |
-| **PRs Merged** | 4 | 57 (+ #58 in flight) | 105+ |
+| **Total Repo Source LOC** | 104,968 | 113,425 | > 115,000 |
+| **Core App Source LOC** *(excl. `backend/modules/`)* | 6,058 | 14,515 | > 18,000 |
+| **Total Added LOC (Net Core)** | 0 | +8,457 | +12,000+ |
+| **Total Removed LOC** | 0 | ~2,350 *(refactored into modular blueprints)* | — |
+| **Genuine Commits Completed** | 25 | 156+ (131+ new incl. merges) | 125+ (Target Met; continuing through PR #105) |
+| **Genuine PRs Created** | 4 | 70 (66 new) | 105+ (100+ new) |
+| **PRs Merged** | 4 | 69 (+ #70 in flight) | 105+ |
 | **PRs Awaiting Review** | 0 | 0 | 0 |
-| **Tests Passed** | 5 | 103 | 100% passing |
+| **Tests Passed** | 5 | 106 | 100% passing |
 | **Tests Failed** | 5 *(legacy v1 assertions)* | 0 | 0 |
-| **Remaining PR Tasks** | 101 | 47 | 0 |
+| **Remaining PR Tasks** | 101 | 35 | 0 |
 | **Current Blockers** | None | None | — |
 
 ---
@@ -30,7 +30,7 @@
 - [x] **Phase 2 (PRs #16 – #28):** Real RAG & Document Intelligence Engine *(13 PRs — Completed)*
 - [x] **Phase 3 (PRs #29 – #43):** Autonomous Agents, Workflows, Prompts & Inference *(15 PRs — Completed)*
 - [x] **Phase 4 (PRs #44 – #58):** Enterprise Billing, Quotas, Analytics, Teams & Audit *(15 PRs — Completed)*
-- [ ] **Phase 5 (PRs #59 – #70):** Modular Flask Blueprints & Domain Service Adapters *(12 PRs)*
+- [x] **Phase 5 (PRs #59 – #70):** Modular Flask Blueprints & Domain Service Adapters *(12 PRs — Completed)*
 - [ ] **Phase 6 (PRs #71 – #88):** Frontend Features, Interactive Workflows, Accessibility & Perf *(18 PRs)*
 - [ ] **Phase 7 (PRs #89 – #105):** OpenAPI, CLI Tooling, DevOps, Docs & Full QA *(17 PRs)*
 
@@ -72,4 +72,16 @@
 | #55 | `feat/prometheus-metrics-endpoint` | feat(observability): Prometheus /metrics exposition and JSON telemetry summary | Merged | 96 passed |
 | #56 | `feat/contact-inquiries-api` | feat(contact): persistent landing contact inquiries API and triage alerts | Merged | 98 passed |
 | #57 | `feat/unified-spotlight-search` | feat(search): unified cross-entity spotlight search across workspace resources | Merged | 101 passed |
-| #58 | `test/enterprise-phase4-e2e` | test(enterprise): Phase 4 integration test suite and milestone tracker update | Merged (in flight) | 103 passed |
+| #58 | `test/enterprise-phase4-e2e` | test(enterprise): Phase 4 integration test suite and milestone tracker update | Merged | 103 passed |
+| #59 | `refactor/bp-auth` | refactor(blueprints): extract auth routes into auth_bp and shared core_helpers | Merged | 103 passed |
+| #60 | `refactor/bp-users-teams` | refactor(blueprints): extract users, team, and workspace routes into users_teams_bp | Merged | 103 passed |
+| #61 | `refactor/bp-documents-rag` | refactor(blueprints): extract documents, RAG, embeddings, and cache routes into documents_rag_bp | Merged | 103 passed |
+| #62 | `refactor/bp-agents-workflows` | refactor(blueprints): extract agents, tools, and workflows routes into agents_workflows_bp | Merged | 103 passed |
+| #63 | `refactor/bp-prompts-evals` | refactor(blueprints): extract prompts and evaluations routes into prompts_evals_bp | Merged | 103 passed |
+| #64 | `refactor/bp-chats-inference` | refactor(blueprints): extract chats, inference, models, and feedback into chats_inference_bp | Merged | 103 passed |
+| #65 | `refactor/bp-tasks-notifications` | refactor(blueprints): extract tasks, comments, notifications, and SSE into tasks_notifications_bp | Merged | 103 passed |
+| #66 | `refactor/bp-billing-quotas` | refactor(blueprints): extract billing, quotas, and API keys routes into billing_quotas_bp | Merged | 103 passed |
+| #67 | `refactor/bp-analytics-audit` | refactor(blueprints): extract analytics, audit, search, and experiments into analytics_audit_bp | Merged | 103 passed |
+| #68 | `refactor/bp-webhooks-jobs-plugins` | refactor(blueprints): extract webhooks, cron jobs, and marketplace into webhooks_jobs_plugins_bp | Merged | 103 passed |
+| #69 | `refactor/bp-system-admin` | refactor(blueprints): extract system_admin_bp and slim app.py factory to 56 lines | Merged | 103 passed |
+| #70 | `test/blueprints-registry` | test(blueprints): verify 11-blueprint registration, route uniqueness, and Phase 5 tracker | Merged (in flight) | 106 passed |
