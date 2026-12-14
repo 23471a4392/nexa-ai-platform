@@ -126,6 +126,7 @@ from core_helpers import (
 from blueprints.auth_bp import auth_bp
 from blueprints.users_teams_bp import users_teams_bp
 from blueprints.documents_rag_bp import documents_rag_bp
+from blueprints.agents_workflows_bp import agents_workflows_bp
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -138,6 +139,7 @@ register_error_handlers(app)
 app.register_blueprint(auth_bp)
 app.register_blueprint(users_teams_bp)
 app.register_blueprint(documents_rag_bp)
+app.register_blueprint(agents_workflows_bp)
 
 # =========================================================================
 # STATIC ROUTES
@@ -237,213 +239,6 @@ def export_audit_logs_endpoint():
         mimetype=mimetype,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
-
-# =========================================================================
-# AUTONOMOUS AI AGENTS ENDPOINTS
-# =========================================================================
-@app.get('/api/workflows')
-def list_workflows_endpoint():
-    return jsonify(list_workflows())
-
-
-@app.post('/api/workflows')
-def create_workflow_endpoint():
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    try:
-        wf = create_workflow(
-            name=data.get('name', 'Untitled Workflow'),
-            description=data.get('description', ''),
-            nodes=data.get('nodes', []),
-            user_id=user['id'],
-        )
-        return jsonify({"status": "success", "workflow": wf}), 201
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-
-
-@app.get('/api/workflows/<workflow_id>')
-def get_workflow_endpoint(workflow_id):
-    wf = get_workflow(workflow_id)
-    if not wf:
-        return jsonify({"error": "Workflow not found"}), 404
-    return jsonify(wf)
-
-
-@app.post('/api/workflows/<workflow_id>/run')
-def run_workflow_endpoint(workflow_id):
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    input_text = sanitize_text(data.get('input', 'Analyze workspace compliance'), max_length=1000) or 'Analyze workspace compliance'
-    result = execute_workflow(workflow_id, input_text, user['id'], user.get('name', 'Engineer'))
-    if not result:
-        return jsonify({"error": "Workflow not found"}), 404
-    return jsonify(result)
-
-
-@app.get('/api/workflows/<workflow_id>/runs')
-def list_workflow_runs_endpoint(workflow_id):
-    runs = list_workflow_runs(workflow_id)
-    if runs is None:
-        return jsonify({"error": "Workflow not found"}), 404
-    return jsonify({"workflow_id": workflow_id, "count": len(runs), "runs": runs})
-
-
-@app.get('/api/tools')
-def get_tools_endpoint():
-    """List all registered autonomous agent tools and aliases."""
-    return jsonify({"tools": list_available_tools()})
-
-
-@app.post('/api/tools/execute')
-def execute_tool_endpoint():
-    """Execute a sandboxed agent tool by name or alias."""
-    data = request.get_json(silent=True) or {}
-    tool_name = str(data.get('tool', '')).strip()
-    args = data.get('args') or {}
-    if not tool_name:
-        return jsonify({"error": "Tool name is required"}), 400
-    try:
-        result = execute_tool(tool_name, args)
-        return jsonify(result)
-    except KeyError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except (ValueError, json.JSONDecodeError, ZeroDivisionError) as exc:
-        return jsonify({"error": f"Tool execution error: {exc}"}), 422
-
-
-@app.get('/api/agents')
-def list_agents():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT * FROM agents ORDER BY created_at DESC')
-    agents = []
-    for r in cur.fetchall():
-        d = dict(r)
-        d['tools'] = json.loads(d.get('tools_json') or '[]')
-        agents.append(d)
-    conn.close()
-    return jsonify(agents)
-
-@app.post('/api/agents')
-def create_agent():
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    name = data.get('name', '').strip() or 'Untitled Agent'
-    role = data.get('role', 'Operations').strip()
-    model = data.get('model', 'Nexa Reasoner Pro').strip()
-    prompt = data.get('system_prompt', 'Execute automated workflows.').strip()
-    tools = data.get('tools', ['Document Retrieval'])
-
-    agent_id = f"agent_{uuid.uuid4().hex[:8]}"
-    now = datetime.now(timezone.utc).isoformat()
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('''
-        INSERT INTO agents (id, workspace_id, user_id, name, role, model, status, executions_count, schedule, system_prompt, tools_json, last_run, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (agent_id, 'ws_enterprise_1', user['id'], name, role, model, 'Active', 0, 'On-Demand', prompt, json.dumps(tools), 'Just now', now))
-
-    log_audit(conn, user['id'], user['name'], 'AGENT_DEPLOY', f"Deployed agent {name} ({model})")
-    create_notification(conn, 'all', user['id'], 'New Agent Deployed', f"{name} is active with {len(tools)} tools.", 'info')
-    conn.commit()
-    conn.close()
-
-    return jsonify({"status": "success", "id": agent_id, "name": name}), 201
-
-@app.get('/api/agents/<agent_id>')
-def get_agent_detail_endpoint(agent_id):
-    agent = get_agent_by_id(agent_id)
-    if not agent:
-        return jsonify({"error": "Agent not found"}), 404
-    return jsonify(agent)
-
-
-@app.route('/api/agents/<agent_id>', methods=['PUT', 'PATCH'])
-def update_agent_endpoint(agent_id):
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    updated = update_agent_config(agent_id, data)
-    if not updated:
-        return jsonify({"error": "Agent not found"}), 404
-    conn = get_db()
-    log_audit(conn, user['id'], user.get('name', 'Engineer'), 'AGENT_UPDATE', f"Updated agent {updated['name']}")
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "agent": updated})
-
-
-@app.post('/api/agents/<agent_id>/clone')
-def clone_agent_endpoint(agent_id):
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    cloned = clone_agent(agent_id, user['id'], new_name=data.get('name'))
-    if not cloned:
-        return jsonify({"error": "Agent not found"}), 404
-    conn = get_db()
-    log_audit(conn, user['id'], user.get('name', 'Engineer'), 'AGENT_CLONE', f"Cloned agent {agent_id} as {cloned['name']}")
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "agent": cloned}), 201
-
-
-@app.post('/api/agents/<agent_id>/toggle')
-def toggle_agent(agent_id):
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT status, name FROM agents WHERE id = ?', (agent_id,))
-    row = cur.fetchone()
-    if not row:
-        conn.close()
-        return jsonify({"error": "Agent not found"}), 404
-
-    new_status = 'Paused' if row['status'] == 'Active' else 'Active'
-    cur.execute('UPDATE agents SET status = ? WHERE id = ?', (new_status, agent_id))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "agent_status": new_status})
-
-@app.post('/api/agents/<agent_id>/run')
-def run_agent(agent_id):
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    task_input = sanitize_text(data.get('task', 'Default execution task'), max_length=1000) or 'Default execution task'
-
-    outcome = execute_agent_task(agent_id, user['id'], user.get('name', 'Engineer'), task_input)
-    if outcome.get("not_found"):
-        return jsonify({"error": "Agent not found"}), 404
-    if outcome.get("paused"):
-        return jsonify({"error": f"Agent '{outcome['agent']}' is paused and cannot run"}), 409
-    if outcome.get("blocked"):
-        return jsonify({"error": "Agent task blocked by guardrails", "guardrail": outcome["guardrail"]}), 400
-
-    conn = get_db()
-    log_audit(conn, user['id'], user.get('name', 'Engineer'), 'AGENT_EXECUTE', f"Executed agent {outcome['agent']}: {task_input}")
-    conn.commit()
-    conn.close()
-
-    return jsonify(outcome)
-
-
-@app.get('/api/agents/<agent_id>/runs')
-def get_agent_runs_endpoint(agent_id):
-    limit = int(request.args.get('limit', 20))
-    runs = list_agent_runs(agent_id, limit=limit)
-    if runs is None:
-        return jsonify({"error": "Agent not found"}), 404
-    return jsonify({"agent_id": agent_id, "count": len(runs), "runs": runs})
-
-@app.delete('/api/agents/<agent_id>')
-def delete_agent(agent_id):
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('DELETE FROM agents WHERE id = ?', (agent_id,))
-    log_audit(conn, user['id'], user['name'], 'AGENT_DELETE', f"Decommissioned agent {agent_id}")
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "deleted": agent_id})
 
 # =========================================================================
 # PROMPTS LIBRARY & EVALUATION BENCHMARK
