@@ -10,7 +10,7 @@ import secrets
 import json
 import uuid
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 
 DB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'database'))
 DB_PATH = os.path.join(DB_DIR, 'nexa_platform.db')
@@ -321,7 +321,7 @@ def init_db():
 
 def seed_default_data(conn):
     cur = conn.cursor()
-    now = datetime.utcnow().isoformat() + 'Z'
+    now = datetime.now(timezone.utc).isoformat()
 
     # Workspace
     ws_id = 'ws_enterprise_1'
