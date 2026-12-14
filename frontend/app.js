@@ -271,26 +271,38 @@
   // =========================================================================
   // AUTHENTICATION & ROLE SWITCHER
   // =========================================================================
+  function _applyAuthenticatedSession(res, toastTitle, toastMessage) {
+    state.token = res.token;
+    state.currentUser = res.user;
+    state.currentRole = res.user.role;
+    localStorage.setItem('nexa_auth_token', res.token);
+    localStorage.setItem('nexa_user', JSON.stringify(res.user));
+    closeModal('authModal');
+    showToast(toastTitle, toastMessage, 'success');
+    showAuthenticatedApp();
+  }
+
+  function _showAuthError(message) {
+    const errBox = document.getElementById('authErrorBox');
+    if (errBox) {
+      errBox.textContent = message;
+      errBox.style.display = 'block';
+    }
+  }
+
   async function performLogin(email, password) {
     try {
       const res = await apiFetch('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password })
       });
-      state.token = res.token;
-      state.currentUser = res.user;
-      state.currentRole = res.user.role;
-      localStorage.setItem('nexa_auth_token', res.token);
-      localStorage.setItem('nexa_user', JSON.stringify(res.user));
-      closeModal('authModal');
-      showToast('Authenticated Successfully', `Signed in as ${res.user.name} (${res.user.role_title})`, 'success');
-      showAuthenticatedApp();
+      _applyAuthenticatedSession(
+        res,
+        'Authenticated Successfully',
+        `Signed in as ${res.user.name} (${res.user.role_title})`
+      );
     } catch (err) {
-      const errBox = document.getElementById('authErrorBox');
-      if (errBox) {
-        errBox.textContent = err.message || 'Login failed. Please check credentials.';
-        errBox.style.display = 'block';
-      }
+      _showAuthError(err.message || 'Login failed. Please check credentials.');
     }
   }
 
@@ -300,20 +312,27 @@
         method: 'POST',
         body: JSON.stringify({ name, email, password, role })
       });
-      state.token = res.token;
-      state.currentUser = res.user;
-      state.currentRole = res.user.role;
-      localStorage.setItem('nexa_auth_token', res.token);
-      localStorage.setItem('nexa_user', JSON.stringify(res.user));
-      closeModal('authModal');
-      showToast('Account Registered', `Welcome to NexaAI, ${res.user.name}!`, 'success');
-      showAuthenticatedApp();
+      _applyAuthenticatedSession(res, 'Account Registered', `Welcome to NexaAI, ${res.user.name}!`);
     } catch (err) {
-      const errBox = document.getElementById('authErrorBox');
-      if (errBox) {
-        errBox.textContent = err.message || 'Registration failed.';
-        errBox.style.display = 'block';
-      }
+      _showAuthError(err.message || 'Registration failed.');
+    }
+  }
+
+  async function performDemoRoleLogin(roleKey) {
+    try {
+      const role = roleKey || 'admin';
+      const res = await apiFetch('/auth/demo-login', {
+        method: 'POST',
+        body: JSON.stringify({ role })
+      });
+      _applyAuthenticatedSession(
+        res,
+        'Authenticated Successfully',
+        `Signed in as ${res.user.name} (${res.user.role_title})`
+      );
+    } catch (err) {
+      _showAuthError(err.message || 'Demo login failed.');
+      showToast('Demo Sign-In Unavailable', err.message || 'Demo login failed.', 'warning');
     }
   }
 
@@ -331,15 +350,7 @@
   }
 
   async function switchRoleQuickly(roleKey) {
-    const roleCreds = {
-      admin: { email: 'admin@nexa.ai', pwd: 'admin123' },
-      engineer: { email: 'engineer@nexa.ai', pwd: 'engineer123' },
-      knowledge_manager: { email: 'knowledge@nexa.ai', pwd: 'knowledge123' },
-      operator: { email: 'operator@nexa.ai', pwd: 'operator123' },
-      member: { email: 'member@nexa.ai', pwd: 'member123' }
-    };
-    const cred = roleCreds[roleKey] || roleCreds.admin;
-    await performLogin(cred.email, cred.pwd);
+    await performDemoRoleLogin(roleKey);
   }
 
   function showLandingPage() {
@@ -3120,7 +3131,7 @@
     });
 
     document.querySelectorAll('.btnQuickDemoAuth').forEach(btn => {
-      btn.onclick = () => performLogin(btn.dataset.email, btn.dataset.pwd);
+      btn.onclick = () => performDemoRoleLogin(btn.dataset.role);
     });
 
     document.getElementById('closeAuthModalBtn').onclick = () => closeModal('authModal');

@@ -61,3 +61,47 @@ def test_revoke_all_sessions_endpoint(client):
     assert rev.status_code == 200
     assert rev.get_json()["revoked_count"] >= 1
     assert validate_session_token(token) is None
+
+
+def test_demo_login_issues_valid_session_and_respects_prod_guard(client, monkeypatch):
+    monkeypatch.delenv("NEXA_ENV", raising=False)
+    monkeypatch.delenv("NEXA_ENABLE_DEMO_AUTH", raising=False)
+
+    ok_res = client.post("/api/auth/demo-login", json={"role": "engineer"})
+    assert ok_res.status_code == 200
+    payload = ok_res.get_json()
+    assert payload["user"]["email"] == "engineer@nexa.ai"
+    assert validate_session_token(payload["token"]) == "u_engineer"
+
+    bad_role = client.post("/api/auth/demo-login", json={"role": "unknown_role"})
+    assert bad_role.status_code == 400
+
+    monkeypatch.setenv("NEXA_ENV", "production")
+    blocked = client.post("/api/auth/demo-login", json={"role": "admin"})
+    assert blocked.status_code == 403
+
+    monkeypatch.setenv("NEXA_ENABLE_DEMO_AUTH", "1")
+    allowed = client.post("/api/auth/demo-login", json={"role": "admin"})
+    assert allowed.status_code == 200
+    assert allowed.get_json()["user"]["role"] == "admin"
+
+
+def test_invite_generates_unique_random_credentials(client):
+    from db import get_db
+
+    admin_res = client.post("/api/auth/demo-login", json={"role": "admin"})
+    headers = {"Authorization": f"Bearer {admin_res.get_json()['token']}"}
+
+    r1 = client.post("/api/users/invite", headers=headers, json={"name": "Invite One", "email": "inv1@nexa.ai", "role": "member"})
+    r2 = client.post("/api/users/invite", headers=headers, json={"name": "Invite Two", "email": "inv2@nexa.ai", "role": "member"})
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT email, password_hash FROM users WHERE email IN ('inv1@nexa.ai', 'inv2@nexa.ai')"
+    ).fetchall()
+    conn.close()
+    hashes = {row["email"]: row["password_hash"] for row in rows}
+    assert len(hashes) == 2
+    assert hashes["inv1@nexa.ai"] != hashes["inv2@nexa.ai"]

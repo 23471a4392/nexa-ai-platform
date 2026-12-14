@@ -60,3 +60,14 @@ def test_frontend_api_endpoints_exist_in_flask_url_map():
             for rule in registered_rules
         )
         assert matched, f"Frontend calls {full_prefix} which does not match any Flask route"
+
+
+def test_frontend_has_no_hardcoded_demo_passwords():
+    with open(os.path.join(FRONTEND_DIR, "index.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    with open(os.path.join(FRONTEND_DIR, "app.js"), encoding="utf-8") as fh:
+        js = fh.read()
+
+    for forbidden in ("data-pwd", "roleCreds", 'value="admin123"'):
+        assert forbidden not in html
+        assert forbidden not in js

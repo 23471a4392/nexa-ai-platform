@@ -9,7 +9,7 @@ services:
     environment:
       NEXA_ENV: "${NEXA_ENV:-production}"
       NEXA_DB_PATH: "/app/database/nexa_platform.db"
-      NEXA_TOKEN_SECRET: "${NEXA_TOKEN_SECRET:-change-me-in-production}"
+      NEXA_TOKEN_SECRET: ${NEXA_TOKEN_SECRET}
       RATE_LIMIT_MAX: "${RATE_LIMIT_MAX:-120}"
     volumes:
       - nexa_db:/app/database
