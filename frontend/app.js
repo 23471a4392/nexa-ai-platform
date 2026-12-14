@@ -2400,6 +2400,20 @@
           </div>
         </div>
       </div>
+
+      <div class="card" style="margin-top:18px;">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Security Audit Log Explorer</div>
+            <div class="card-subtitle">Filterable compliance trail with CSV export</div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" class="form-input" id="inputAuditSearch" placeholder="Filter audit events..." style="width:200px;">
+            <button class="btn btn-secondary btn-sm" id="btnExportAuditCsv">Export Audit CSV</button>
+          </div>
+        </div>
+        <div id="auditExplorerTableBox" style="font-size:12.5px; color:var(--text-muted);">Loading audit logs...</div>
+      </div>
     `;
 
     ['24h', '7d', '30d'].forEach(range => {
@@ -2412,6 +2426,45 @@
       downloadFile(`nexa_analytics_${tf}.csv`, csv, 'text/csv');
       showToast('Analytics Exported', `Exported ${points.length} data points`, 'success');
     };
+
+    async function loadAuditExplorer(searchTerm = '') {
+      const box = document.getElementById('auditExplorerTableBox');
+      if (!box) return;
+      try {
+        const res = await apiFetch(`/audit-logs/query?limit=12&search=${encodeURIComponent(searchTerm)}`);
+        const logs = res.logs || [];
+        box.innerHTML = logs.length ? `
+          <div class="table-container"><table class="data-table">
+            <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Details</th></tr></thead>
+            <tbody>
+              ${logs.map(l => `
+                <tr>
+                  <td style="font-size:11.5px; color:var(--text-muted);">${escapeHtml((l.created_at || '').slice(0, 19))}</td>
+                  <td><strong>${escapeHtml(l.user_name || 'System')}</strong></td>
+                  <td><span class="badge badge-neutral">${escapeHtml(l.action)}</span></td>
+                  <td style="color:var(--text-secondary);">${escapeHtml(l.details || '')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table></div>
+        ` : '<div>No audit entries match your filter.</div>';
+      } catch (err) {
+        box.textContent = `Audit query error: ${err.message}`;
+      }
+    }
+    loadAuditExplorer();
+    const auditSearchEl = document.getElementById('inputAuditSearch');
+    if (auditSearchEl) auditSearchEl.oninput = (e) => loadAuditExplorer(e.target.value.trim());
+    const btnAuditCsv = document.getElementById('btnExportAuditCsv');
+    if (btnAuditCsv) {
+      btnAuditCsv.onclick = async () => {
+        const r = await fetch('/api/audit-logs/export?format=csv');
+        if (r.ok) {
+          downloadFile('nexa_audit_logs.csv', await r.text(), 'text/csv');
+          showToast('Audit Logs Exported', '', 'success');
+        }
+      };
+    }
   }
 
   // =========================================================================
@@ -2836,9 +2889,16 @@
     document.getElementById('btnSetThemeLight').onclick = () => { applyTheme('light'); renderSettings(container); };
     document.getElementById('btnSignOutFromSettings').onclick = performLogout;
 
-    document.getElementById('btnExportFullBackup').onclick = () => {
-      downloadFile('nexa_workspace_backup.json', JSON.stringify(state, null, 2), 'application/json');
-      showToast('State Backup Downloaded', '', 'success');
+    document.getElementById('btnExportFullBackup').onclick = async () => {
+      try {
+        const snap = await apiFetch('/admin/backup');
+        const check = await apiFetch('/admin/backup/verify', { method: 'POST', body: JSON.stringify(snap) });
+        downloadFile('nexa_workspace_snapshot.json', JSON.stringify(snap, null, 2), 'application/json');
+        showToast('Signed Snapshot Downloaded', `SHA-256 ${(snap.checksum_sha256 || '').slice(0, 12)} (${check.status || 'verified'})`, 'success');
+      } catch (err) {
+        downloadFile('nexa_workspace_backup.json', JSON.stringify(state, null, 2), 'application/json');
+        showToast('Client Backup Downloaded', err.message, 'warning');
+      }
     };
 
     async function loadPluginsAndFlags() {
