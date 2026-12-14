@@ -299,6 +299,24 @@ def _m0005_workflows_tables(cur) -> None:
     )
 
 
+def _m0018_contact_inquiries_table(cur) -> None:
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS contact_inquiries (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            company TEXT,
+            topic TEXT DEFAULT 'General',
+            message TEXT NOT NULL,
+            status TEXT DEFAULT 'New',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_contact_status ON contact_inquiries(status)")
+
+
 MIGRATIONS: List[MigrationStep] = [
     ("0001_core_indexes", "Create relational lookup indexes on users, tasks, messages, notifications, and sessions", _m0001_core_indexes),
     ("0002_document_chunks_table", "Create document_chunks table for RAG vector storage", _m0002_document_chunks_table),
@@ -317,6 +335,7 @@ MIGRATIONS: List[MigrationStep] = [
     ("0015_feature_flags_table", "Create feature_flags rollout configuration table", _m0015_feature_flags_table),
     ("0016_workspace_settings_table", "Create workspace_settings persistence table", _m0016_workspace_settings_table),
     ("0017_experiments_table", "Create experiments A/B tracking table", _m0017_experiments_table),
+    ("0018_contact_inquiries_table", "Create contact_inquiries lead capture table", _m0018_contact_inquiries_table),
 ]
 
 
