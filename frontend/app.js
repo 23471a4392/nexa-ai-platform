@@ -1936,7 +1936,7 @@
           <div class="chat-sessions-list">
             ${chats.map(c => `
               <div class="chat-session-item ${c.id === currentChat.id ? 'active' : ''}" data-chat-id="${c.id}">
-                <span class="chat-session-title">${escapeHtml(c.title)}</span>
+                <span class="chat-session-title">${c.pinned ? '📌 ' : ''}${escapeHtml(c.title)}</span>
               </div>
             `).join('')}
           </div>
@@ -1945,8 +1945,10 @@
         <div class="chat-main-panel">
           <div class="chat-header-bar">
             <span class="chat-model-badge">${escapeHtml(currentChat.model)}</span>
-            <div style="display:flex; gap:6px;">
-              <button class="btn btn-outline btn-sm" id="btnExportChatLog">Export Transcript</button>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-outline btn-sm" id="btnPinChat">${currentChat.pinned ? 'Unpin' : 'Pin'}</button>
+              <button class="btn btn-outline btn-sm" id="btnRenameChat">Rename</button>
+              <button class="btn btn-outline btn-sm" id="btnExportChatLog">Export MD</button>
               <button class="btn btn-danger btn-sm" id="btnDeleteChatSession">Delete</button>
             </div>
           </div>
@@ -1962,6 +1964,12 @@
                     ${m.sender === 'user' ? (state.currentUser ? state.currentUser.name : 'You') : 'NexaAI Assistant'}
                   </div>
                   <div>${formatMessageText(m.text)}</div>
+                  ${m.sender !== 'user' && m.id ? `
+                    <div style="display:flex; gap:6px; margin-top:6px;">
+                      <button class="btn btn-secondary btn-sm btnMsgFeedback" data-id="${m.id}" data-rating="up" style="padding:2px 8px; font-size:11px;">👍 Helpful</button>
+                      <button class="btn btn-secondary btn-sm btnMsgFeedback" data-id="${m.id}" data-rating="down" style="padding:2px 8px; font-size:11px;">👎 Flag</button>
+                    </div>
+                  ` : ''}
                 </div>
               </div>
             `).join('')}
@@ -2008,7 +2016,63 @@
       }
     };
 
-    document.getElementById('btnExportChatLog').onclick = () => {
+    document.getElementById('btnPinChat').onclick = async () => {
+      if (!currentChat.id || currentChat.id === 'default') return;
+      try {
+        await apiFetch(`/chats/${currentChat.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ pinned: !currentChat.pinned })
+        });
+        showToast(currentChat.pinned ? 'Session Unpinned' : 'Session Pinned', '', 'success');
+        renderChat(container);
+      } catch (err) {
+        showToast('Pin update failed', err.message, 'danger');
+      }
+    };
+
+    document.getElementById('btnRenameChat').onclick = () => {
+      if (!currentChat.id || currentChat.id === 'default') return;
+      const body = `<div class="form-group"><label class="form-label">Session Title:</label><input type="text" class="form-input" id="inputRenameChat" value="${escapeHtml(currentChat.title)}"></div>`;
+      const footer = `<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button><button class="btn btn-primary btn-sm" id="btnSaveChatRename">Save Title</button>`;
+      setupGenericModal('Rename Conversation', body, footer);
+      document.getElementById('btnSaveChatRename').onclick = async () => {
+        const title = document.getElementById('inputRenameChat').value.trim();
+        if (!title) return;
+        try {
+          await apiFetch(`/chats/${currentChat.id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+          closeGenericModal();
+          showToast('Conversation Renamed', title, 'success');
+          renderChat(container);
+        } catch (err) {
+          showToast('Rename failed', err.message, 'danger');
+        }
+      };
+    };
+
+    document.querySelectorAll('.btnMsgFeedback').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await apiFetch(`/messages/${btn.dataset.id}/feedback`, {
+            method: 'POST',
+            body: JSON.stringify({ rating: btn.dataset.rating })
+          });
+          showToast('Feedback Recorded', `Marked response as ${btn.dataset.rating}`, 'success');
+        } catch (err) {
+          showToast('Feedback failed', err.message, 'danger');
+        }
+      };
+    });
+
+    document.getElementById('btnExportChatLog').onclick = async () => {
+      try {
+        const res = await fetch(`/api/chats/${currentChat.id}/export?format=markdown`);
+        if (res.ok) {
+          const md = await res.text();
+          downloadFile(`${(currentChat.title || 'chat').replace(/\s+/g, '_')}.md`, md, 'text/markdown');
+          showToast('Transcript Exported', 'Markdown downloaded', 'success');
+          return;
+        }
+      } catch (e) {}
       const text = (currentChat.messages || []).map(m => `[${m.sender.toUpperCase()}]: ${m.text}`).join('\n\n');
       downloadFile('chat_transcript.txt', text);
     };
