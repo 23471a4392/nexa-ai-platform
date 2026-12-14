@@ -111,6 +111,7 @@ from services.experiment_service import (
     record_experiment_conversion,
 )
 from services.backup_service import create_workspace_snapshot, verify_snapshot_checksum
+from services.metrics_service import metrics_collector, register_metrics_middleware, render_prometheus_text
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -118,6 +119,7 @@ CORS(app)
 register_request_id_middleware(app)
 register_rate_limit_middleware(app)
 register_security_headers_middleware(app)
+register_metrics_middleware(app)
 register_error_handlers(app)
 
 # In-memory simple token map for active sessions: { token: user_id }
@@ -1967,6 +1969,17 @@ def system_migrations():
     """Return applied and pending database schema migrations."""
     run_migrations()
     return jsonify(get_migration_status())
+
+
+@app.get('/metrics')
+def prometheus_metrics_endpoint():
+    """Expose Prometheus-compatible plain text metrics."""
+    return Response(render_prometheus_text(), mimetype='text/plain; version=0.0.4; charset=utf-8')
+
+
+@app.get('/api/metrics/summary')
+def metrics_summary_endpoint():
+    return jsonify(metrics_collector.snapshot())
 
 
 @app.get('/api/admin/backup')
