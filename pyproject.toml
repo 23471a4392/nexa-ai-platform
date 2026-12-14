@@ -1,0 +1,18 @@
+[project]
+name = "nexa-ai-platform"
+version = "2.5.0"
+description = "NexaAI Enterprise AI Platform (Flask + SQLite + RAG + Agents)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["backend"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["backend"]
+omit = ["backend/modules/*", "*/__pycache__/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
