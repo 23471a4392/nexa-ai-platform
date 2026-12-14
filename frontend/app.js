@@ -2798,6 +2798,28 @@
           </div>
         </div>
       </div>
+
+      <div class="grid-2" style="margin-top:20px;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Plugins Marketplace</div>
+              <div class="card-subtitle">Extend NexaAI with verified connectors</div>
+            </div>
+          </div>
+          <div id="marketplaceCatalogBox" style="font-size:12.5px; color:var(--text-muted);">Loading plugins catalog...</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Feature Flags & Rollouts</div>
+              <div class="card-subtitle">Gradual capability toggles across roles</div>
+            </div>
+          </div>
+          <div id="featureFlagsListBox" style="font-size:12.5px; color:var(--text-muted);">Loading feature flags...</div>
+        </div>
+      </div>
     `;
 
     document.getElementById('btnSaveProfile').onclick = () => {
@@ -2818,6 +2840,71 @@
       downloadFile('nexa_workspace_backup.json', JSON.stringify(state, null, 2), 'application/json');
       showToast('State Backup Downloaded', '', 'success');
     };
+
+    async function loadPluginsAndFlags() {
+      const mpBox = document.getElementById('marketplaceCatalogBox');
+      const ffBox = document.getElementById('featureFlagsListBox');
+      try {
+        const [mpData, ffData] = await Promise.all([apiFetch('/marketplace'), apiFetch('/feature-flags')]);
+        if (mpBox) {
+          const plugins = mpData.plugins || [];
+          mpBox.innerHTML = plugins.map(p => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:6px;">
+              <div>
+                <div style="font-weight:600; color:var(--text-main);">${escapeHtml(p.name)} <span class="badge badge-neutral">${escapeHtml(p.category || 'Integration')}</span></div>
+                <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(p.description || '')}</div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                ${p.installed
+                  ? `<button class="btn btn-secondary btn-sm btnTogglePlugin" data-id="${p.id}">${p.enabled ? 'Disable' : 'Enable'}</button>
+                     <button class="btn btn-danger btn-sm btnUninstallPlugin" data-id="${p.id}">✕</button>`
+                  : `<button class="btn btn-primary btn-sm btnInstallPlugin" data-id="${p.id}">Install</button>`}
+              </div>
+            </div>
+          `).join('') || '<div>No marketplace plugins available.</div>';
+
+          mpBox.querySelectorAll('.btnInstallPlugin').forEach(b => {
+            b.onclick = async () => { await apiFetch(`/marketplace/${b.dataset.id}/install`, { method: 'POST', body: JSON.stringify({}) }); showToast('Plugin Installed', '', 'success'); loadPluginsAndFlags(); };
+          });
+          mpBox.querySelectorAll('.btnTogglePlugin').forEach(b => {
+            b.onclick = async () => { await apiFetch(`/marketplace/${b.dataset.id}/toggle`, { method: 'POST' }); loadPluginsAndFlags(); };
+          });
+          mpBox.querySelectorAll('.btnUninstallPlugin').forEach(b => {
+            b.onclick = async () => { await apiFetch(`/marketplace/${b.dataset.id}`, { method: 'DELETE' }); showToast('Plugin Removed', '', 'info'); loadPluginsAndFlags(); };
+          });
+        }
+        if (ffBox) {
+          const flags = ffData.flags || [];
+          ffBox.innerHTML = flags.map(f => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:6px;">
+              <div>
+                <div style="font-weight:600; color:var(--text-main);"><code>${escapeHtml(f.flag_key)}</code></div>
+                <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(f.description || '')} (${f.rollout_pct || 100}% rollout)</div>
+              </div>
+              <button class="btn ${f.enabled ? 'btn-primary' : 'btn-secondary'} btn-sm btnToggleFlag" data-key="${escapeHtml(f.flag_key)}" data-enabled="${f.enabled ? '1' : '0'}" data-pct="${f.rollout_pct || 100}">${f.enabled ? 'Enabled' : 'Disabled'}</button>
+            </div>
+          `).join('') || '<div>No feature flags defined.</div>';
+          ffBox.querySelectorAll('.btnToggleFlag').forEach(b => {
+            b.onclick = async () => {
+              const nextEnabled = b.dataset.enabled !== '1';
+              try {
+                await apiFetch('/feature-flags', {
+                  method: 'POST',
+                  body: JSON.stringify({ flag_key: b.dataset.key, enabled: nextEnabled, rollout_pct: Number(b.dataset.pct || 100) })
+                });
+                showToast('Flag Updated', `${b.dataset.key} -> ${nextEnabled ? 'ON' : 'OFF'}`, 'success');
+                loadPluginsAndFlags();
+              } catch (err) {
+                showToast('Permission Denied', err.message, 'danger');
+              }
+            };
+          });
+        }
+      } catch (err) {
+        if (mpBox) mpBox.textContent = `Error loading marketplace: ${err.message}`;
+      }
+    }
+    loadPluginsAndFlags();
   }
 
   // =========================================================================
