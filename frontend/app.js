@@ -2456,6 +2456,30 @@
           </tbody>
         </table>
       </div>
+
+      <div class="grid-2" style="margin-top:20px;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Outbound Webhooks</div>
+              <div class="card-subtitle">HMAC-SHA256 signed event subscriptions</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btnAddWebhookModal">+ Webhook</button>
+          </div>
+          <div id="webhooksConsoleList" style="font-size:12.5px; color:var(--text-muted);">Loading webhooks...</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Scheduled Cron Jobs</div>
+              <div class="card-subtitle">Automated indexing & maintenance tasks</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btnAddCronJobModal">+ Cron Job</button>
+          </div>
+          <div id="cronJobsConsoleList" style="font-size:12.5px; color:var(--text-muted);">Loading scheduled jobs...</div>
+        </div>
+      </div>
     `;
 
     document.getElementById('btnCreateApiKey').onclick = () => {
@@ -2531,6 +2555,113 @@
         }
       };
     });
+
+    async function loadDevAutomationConsoles() {
+      const whBox = document.getElementById('webhooksConsoleList');
+      const jobBox = document.getElementById('cronJobsConsoleList');
+      try {
+        const [webhooks, jobs] = await Promise.all([apiFetch('/webhooks'), apiFetch('/jobs')]);
+        if (whBox) {
+          whBox.innerHTML = (webhooks || []).length ? webhooks.map(w => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:6px;">
+              <div>
+                <div style="font-weight:600; color:var(--text-main);">${escapeHtml(w.name)}</div>
+                <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(w.target_url)}</div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-secondary btn-sm btnTestWebhook" data-id="${w.id}">Dispatch</button>
+                <button class="btn btn-danger btn-sm btnDelWebhook" data-id="${w.id}">✕</button>
+              </div>
+            </div>
+          `).join('') : '<div>No outbound webhooks registered.</div>';
+          whBox.querySelectorAll('.btnTestWebhook').forEach(b => {
+            b.onclick = async () => {
+              const res = await apiFetch('/webhooks/dispatch', { method: 'POST', body: JSON.stringify({ event_type: 'document.indexed', payload: { source: 'ui' } }) });
+              showToast('Webhook Dispatched', `${res.dispatched || 0} receipt(s) signed`, 'success');
+            };
+          });
+          whBox.querySelectorAll('.btnDelWebhook').forEach(b => {
+            b.onclick = async () => {
+              await apiFetch(`/webhooks/${b.dataset.id}`, { method: 'DELETE' });
+              loadDevAutomationConsoles();
+            };
+          });
+        }
+        if (jobBox) {
+          jobBox.innerHTML = (jobs || []).length ? jobs.map(j => `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:6px;">
+              <div>
+                <div style="font-weight:600; color:var(--text-main);">${escapeHtml(j.name)} <span class="badge ${j.enabled ? 'badge-success' : 'badge-neutral'}">${j.enabled ? 'On' : 'Paused'}</span></div>
+                <div style="font-size:11px; color:var(--text-muted);">Cron: <code>${escapeHtml(j.cron_expr)}</code></div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-secondary btn-sm btnRunCronJob" data-id="${j.id}">Run</button>
+                <button class="btn btn-outline btn-sm btnToggleCronJob" data-id="${j.id}">${j.enabled ? 'Pause' : 'Resume'}</button>
+                <button class="btn btn-danger btn-sm btnDelCronJob" data-id="${j.id}">✕</button>
+              </div>
+            </div>
+          `).join('') : '<div>No scheduled jobs configured.</div>';
+          jobBox.querySelectorAll('.btnRunCronJob').forEach(b => {
+            b.onclick = async () => {
+              await apiFetch(`/jobs/${b.dataset.id}/trigger`, { method: 'POST' });
+              showToast('Job Executed', '', 'success');
+              loadDevAutomationConsoles();
+            };
+          });
+          jobBox.querySelectorAll('.btnToggleCronJob').forEach(b => {
+            b.onclick = async () => {
+              await apiFetch(`/jobs/${b.dataset.id}/toggle`, { method: 'POST' });
+              loadDevAutomationConsoles();
+            };
+          });
+          jobBox.querySelectorAll('.btnDelCronJob').forEach(b => {
+            b.onclick = async () => {
+              await apiFetch(`/jobs/${b.dataset.id}`, { method: 'DELETE' });
+              loadDevAutomationConsoles();
+            };
+          });
+        }
+      } catch (err) {
+        if (whBox) whBox.textContent = `Error: ${err.message}`;
+      }
+    }
+    loadDevAutomationConsoles();
+
+    document.getElementById('btnAddWebhookModal').onclick = () => {
+      const body = `
+        <div class="form-group"><label class="form-label">Name:</label><input type="text" class="form-input" id="newWhName" placeholder="e.g. SIEM Collector"></div>
+        <div class="form-group"><label class="form-label">Target HTTPS URL:</label><input type="url" class="form-input" id="newWhUrl" placeholder="https://hooks.example.com/nexa"></div>
+      `;
+      setupGenericModal('Register Outbound Webhook', body, '<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button><button class="btn btn-primary btn-sm" id="btnSaveWh">Register</button>');
+      document.getElementById('btnSaveWh').onclick = async () => {
+        try {
+          await apiFetch('/webhooks', { method: 'POST', body: JSON.stringify({ name: document.getElementById('newWhName').value.trim(), target_url: document.getElementById('newWhUrl').value.trim(), events: ['*'] }) });
+          closeGenericModal();
+          showToast('Webhook Registered', '', 'success');
+          loadDevAutomationConsoles();
+        } catch (err) {
+          showToast('Webhook Error', err.message, 'danger');
+        }
+      };
+    };
+
+    document.getElementById('btnAddCronJobModal').onclick = () => {
+      const body = `
+        <div class="form-group"><label class="form-label">Job Name:</label><input type="text" class="form-input" id="newJobName" placeholder="e.g. Nightly Vector Reindex"></div>
+        <div class="form-group"><label class="form-label">Cron Expression (5 fields):</label><input type="text" class="form-input" id="newJobCron" value="0 2 * * *"></div>
+      `;
+      setupGenericModal('Schedule Cron Job', body, '<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Cancel</button><button class="btn btn-primary btn-sm" id="btnSaveJob">Schedule</button>');
+      document.getElementById('btnSaveJob').onclick = async () => {
+        try {
+          await apiFetch('/jobs', { method: 'POST', body: JSON.stringify({ name: document.getElementById('newJobName').value.trim(), cron_expr: document.getElementById('newJobCron').value.trim(), target_type: 'reindex' }) });
+          closeGenericModal();
+          showToast('Cron Job Scheduled', '', 'success');
+          loadDevAutomationConsoles();
+        } catch (err) {
+          showToast('Schedule Error', err.message, 'danger');
+        }
+      };
+    };
   }
 
   // =========================================================================
