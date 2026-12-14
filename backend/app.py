@@ -127,6 +127,7 @@ from blueprints.auth_bp import auth_bp
 from blueprints.users_teams_bp import users_teams_bp
 from blueprints.documents_rag_bp import documents_rag_bp
 from blueprints.agents_workflows_bp import agents_workflows_bp
+from blueprints.prompts_evals_bp import prompts_evals_bp
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -140,6 +141,7 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(users_teams_bp)
 app.register_blueprint(documents_rag_bp)
 app.register_blueprint(agents_workflows_bp)
+app.register_blueprint(prompts_evals_bp)
 
 # =========================================================================
 # STATIC ROUTES
@@ -241,103 +243,8 @@ def export_audit_logs_endpoint():
     )
 
 # =========================================================================
-# PROMPTS LIBRARY & EVALUATION BENCHMARK
+# INFERENCE & MODEL REGISTRY ENDPOINTS
 # =========================================================================
-@app.get('/api/prompts')
-def list_prompts():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT * FROM prompts ORDER BY created_at DESC')
-    prompts = []
-    for r in cur.fetchall():
-        d = dict(r)
-        d['variables'] = json.loads(d.get('variables_json') or '[]')
-        prompts.append(d)
-    conn.close()
-    return jsonify(prompts)
-
-@app.post('/api/prompts')
-def create_prompt():
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    title = data.get('title', '').strip() or 'Untitled Prompt'
-    category = data.get('category', 'General').strip()
-    template = data.get('template', '').strip() or 'Prompt template content.'
-
-    import re
-    variables = re.findall(r'\{\{([a-zA-Z0-9_]+)\}\}', template)
-    prompt_id = f"prompt_{uuid.uuid4().hex[:8]}"
-    now = datetime.now(timezone.utc).isoformat()
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('''
-        INSERT INTO prompts (id, workspace_id, user_id, title, category, template, variables_json, uses_count, author_name, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-    ''', (prompt_id, 'ws_enterprise_1', user['id'], title, category, template, json.dumps(variables), user['name'], now))
-    conn.commit()
-    conn.close()
-    record_prompt_version(prompt_id, template, user['name'], commit_note='Initial version', update_main_prompt=False)
-
-    return jsonify({"status": "success", "id": prompt_id, "title": title, "variables": variables}), 201
-
-
-@app.put('/api/prompts/<prompt_id>')
-def update_prompt_endpoint(prompt_id):
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    template = str(data.get('template', '')).strip()
-    if not template:
-        return jsonify({"error": "Updated template is required"}), 400
-    commit_note = sanitize_text(data.get('commit_note', 'Updated template'), max_length=200) or 'Updated template'
-    ver = record_prompt_version(prompt_id, template, user.get('name', 'Engineer'), commit_note=commit_note)
-    if not ver:
-        return jsonify({"error": "Prompt not found"}), 404
-    return jsonify({"status": "success", "version": ver})
-
-
-@app.get('/api/prompts/<prompt_id>/versions')
-def get_prompt_versions_endpoint(prompt_id):
-    versions = list_prompt_versions(prompt_id)
-    if versions is None:
-        return jsonify({"error": "Prompt not found"}), 404
-    return jsonify({"prompt_id": prompt_id, "count": len(versions), "versions": versions})
-
-
-@app.get('/api/prompts/<prompt_id>/diff')
-def diff_prompt_versions_endpoint(prompt_id):
-    v1 = int(request.args.get('v1', 1))
-    v2 = int(request.args.get('v2', 2))
-    try:
-        diff = diff_prompt_versions(prompt_id, v1, v2)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 404
-    if diff is None:
-        return jsonify({"error": "Prompt not found"}), 404
-    return jsonify(diff)
-
-@app.post('/api/prompts/preview')
-def preview_prompt_endpoint():
-    """Render an ad-hoc prompt template with provided variables."""
-    data = request.get_json(silent=True) or {}
-    template = str(data.get('template', ''))
-    variables = data.get('variables') or {}
-    strict = bool(data.get('strict', True))
-    return jsonify(render_prompt_template(template, values=variables, strict=strict))
-
-
-@app.post('/api/prompts/<prompt_id>/render')
-def render_prompt_endpoint(prompt_id):
-    """Render a saved prompt template by ID and increment usage count."""
-    data = request.get_json(silent=True) or {}
-    variables = data.get('variables') or {}
-    strict = bool(data.get('strict', True))
-    rendered = render_saved_prompt(prompt_id, values=variables, strict=strict)
-    if not rendered:
-        return jsonify({"error": "Prompt not found"}), 404
-    return jsonify(rendered)
-
-
 @app.post('/api/inference/complete')
 def inference_complete_endpoint():
     """Execute a structured chat/RAG completion with model validation and token metering."""
@@ -377,41 +284,6 @@ def estimate_model_cost_endpoint():
     out_tok = int(data.get('output_tokens', 0))
     return jsonify(estimate_inference_cost(model_id, in_tok, out_tok))
 
-
-@app.get('/api/evaluations')
-def list_evaluations_endpoint():
-    limit = int(request.args.get('limit', 20))
-    return jsonify(list_evaluations(limit=limit))
-
-
-@app.post('/api/evaluations')
-def run_evaluation_endpoint():
-    user = get_current_user() or {'id': 'u_engineer', 'name': 'Sarah Chen'}
-    data = request.get_json(silent=True) or {}
-    try:
-        scorecard = run_evaluation_suite(
-            cases=data.get('cases', []),
-            model=data.get('model', 'Nexa Reasoner Pro'),
-            prompt_id=data.get('prompt_id'),
-            template=data.get('template'),
-            user_id=user['id'],
-            pass_threshold=float(data.get('pass_threshold', 0.6)),
-        )
-        return jsonify({"status": "success", "evaluation": scorecard}), 201
-    except LookupError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-
-
-@app.delete('/api/prompts/<prompt_id>')
-def delete_prompt(prompt_id):
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('DELETE FROM prompts WHERE id = ?', (prompt_id,))
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "deleted": prompt_id})
 
 # =========================================================================
 # DEVELOPER API KEYS ENDPOINTS
