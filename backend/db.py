@@ -9,6 +9,7 @@ import hmac
 import secrets
 import json
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 
 DB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'database'))
@@ -21,11 +22,30 @@ def get_db_path() -> str:
 
 
 def get_db():
+    """Open a configured SQLite connection with WAL journaling and busy timeout."""
     db_file = get_db_path()
     os.makedirs(os.path.dirname(os.path.abspath(db_file)), exist_ok=True)
-    conn = sqlite3.connect(db_file)
+    conn = sqlite3.connect(db_file, timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+@contextmanager
+def db_session():
+    """Transactional context manager yielding a configured SQLite connection."""
+    conn = get_db()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 PBKDF2_ITERATIONS = 200_000
 LEGACY_SALT = "nexa_enterprise_salt_2026"
