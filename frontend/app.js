@@ -1009,6 +1009,7 @@
         </div>
 
         <div class="toolbar-actions">
+          <button class="btn btn-secondary btn-sm" id="btnSemanticRagSearch">Hybrid RAG Search</button>
           <button class="btn btn-secondary btn-sm" id="btnExportDocs">Export Catalog</button>
           <button class="btn btn-primary btn-sm" id="btnUploadDoc">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -1016,6 +1017,8 @@
           </button>
         </div>
       </div>
+
+      <div id="ragSearchResultsPanel" class="card" style="display:none; margin-bottom:16px;"></div>
 
       <div class="table-container">
         <table class="data-table">
@@ -1072,6 +1075,45 @@
     document.getElementById('dF-md').onclick = () => { state.documentsFilter = 'markdown'; renderDocuments(container); };
     document.getElementById('dF-txt').onclick = () => { state.documentsFilter = 'txt'; renderDocuments(container); };
 
+    const btnSemanticRagSearch = document.getElementById('btnSemanticRagSearch');
+    if (btnSemanticRagSearch) {
+      btnSemanticRagSearch.onclick = async () => {
+        const query = (document.getElementById('inputSearchDocs')?.value || '').trim();
+        const panel = document.getElementById('ragSearchResultsPanel');
+        if (!query) {
+          showToast('Enter a search query', 'Type a phrase in the document search bar first.', 'warning');
+          return;
+        }
+        panel.style.display = 'block';
+        panel.innerHTML = '<div style="font-size:13px; color:var(--text-muted);">Executing BM25 + dense vector hybrid search...</div>';
+        try {
+          const data = await apiFetch('/documents/search', {
+            method: 'POST',
+            body: JSON.stringify({ query, top_k: 5 })
+          });
+          const hits = data.results || [];
+          panel.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <strong>Hybrid RAG Matches (${hits.length}) ${data.cached ? '<span class="badge badge-primary">Cached</span>' : ''}</strong>
+              <button class="btn btn-secondary btn-sm" id="btnCloseRagPanel">Dismiss</button>
+            </div>
+            ${hits.length ? hits.map(h => `
+              <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); margin-bottom:8px;">
+                <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
+                  <strong>${escapeHtml(h.document_name || h.doc_id || 'Document')}</strong>
+                  <span class="badge badge-success">Score ${(Number(h.score || 0) * 100).toFixed(1)}%</span>
+                </div>
+                <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">${escapeHtml(h.snippet || h.text || '')}</div>
+              </div>
+            `).join('') : '<div style="font-size:13px; color:var(--text-muted);">No matching chunks returned.</div>'}
+          `;
+          document.getElementById('btnCloseRagPanel').onclick = () => { panel.style.display = 'none'; };
+        } catch (err) {
+          panel.innerHTML = `<div style="color:var(--danger); font-size:13px;">Search failed: ${escapeHtml(err.message)}</div>`;
+        }
+      };
+    }
+
     document.getElementById('btnExportDocs').onclick = () => {
       const csv = 'ID,Name,Type,Size,Vectors,Chunks,Status\n' + state.documents.map(d => `"${d.id}","${d.name}","${d.doc_type}","${d.size_bytes}",${d.vectors_count},${d.chunks_count},"${d.status}"`).join('\n');
       downloadFile('nexa_document_catalog.csv', csv, 'text/csv');
@@ -1122,25 +1164,51 @@
     };
 
     document.querySelectorAll('.btnPreviewDoc').forEach(btn => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
         const doc = state.documents.find(d => d.id === btn.dataset.id);
         if (!doc) return;
+        let summaryHtml = '<div style="font-size:12.5px; color:var(--text-muted);">Loading summary & chunks...</div>';
         const body = `
-          <div style="margin-bottom:12px; display:flex; gap:8px;">
+          <div style="margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap;">
             <span class="badge badge-primary">${escapeHtml(doc.doc_type)}</span>
             <span class="badge badge-success">${doc.vectors_count} Vectors</span>
             <span class="badge badge-neutral">${doc.chunks_count} Chunks</span>
+            <span class="badge badge-neutral">v${doc.version || 1}</span>
           </div>
-          <div style="background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:12px; font-size:13px; max-height:220px; overflow-y:auto; line-height:1.6; white-space:pre-wrap;">${escapeHtml(doc.content)}</div>
+          <div id="docInspectorSummaryBox" style="margin-bottom:12px; padding:10px; border-radius:var(--radius-md); background:var(--bg-body); border:1px solid var(--border-subtle); font-size:12.5px;">${summaryHtml}</div>
+          <div style="font-weight:600; font-size:12.5px; margin-bottom:6px;">Raw Content</div>
+          <div style="background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:12px; font-size:13px; max-height:170px; overflow-y:auto; line-height:1.6; white-space:pre-wrap; margin-bottom:12px;">${escapeHtml(doc.content)}</div>
+          <div style="font-weight:600; font-size:12.5px; margin-bottom:6px;">Indexed Chunks</div>
+          <div id="docInspectorChunksBox" style="max-height:160px; overflow-y:auto; font-size:12px;"></div>
         `;
         const footer = `
           <button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>
           <button class="btn btn-primary btn-sm" id="btnDownloadPreviewDoc">Download Text</button>
         `;
-        setupGenericModal(`Preview: ${doc.name}`, body, footer);
+        setupGenericModal(`Inspector: ${doc.name}`, body, footer);
         document.getElementById('btnDownloadPreviewDoc').onclick = () => {
           downloadFile(doc.name, doc.content);
         };
+        try {
+          const [summaryData, chunksData] = await Promise.all([
+            apiFetch(`/documents/${doc.id}/summary?sentences=3`),
+            apiFetch(`/documents/${doc.id}/chunks`)
+          ]);
+          const sumBox = document.getElementById('docInspectorSummaryBox');
+          if (sumBox) {
+            sumBox.innerHTML = `<strong>Extractive Summary:</strong> ${escapeHtml(summaryData.summary || 'No summary available.')}`;
+          }
+          const chkBox = document.getElementById('docInspectorChunksBox');
+          if (chkBox) {
+            const chunks = chunksData.chunks || [];
+            chkBox.innerHTML = chunks.length
+              ? chunks.map((c, idx) => `<div style="padding:8px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:6px;"><strong>Chunk #${idx + 1} (${c.token_count || 0} tok):</strong> ${escapeHtml(c.content || c.text || '')}</div>`).join('')
+              : '<div style="color:var(--text-muted);">No persisted chunks. Click Re-index to generate.</div>';
+          }
+        } catch (err) {
+          const sumBox = document.getElementById('docInspectorSummaryBox');
+          if (sumBox) sumBox.textContent = `Inspector error: ${err.message}`;
+        }
       };
     });
 
