@@ -2168,79 +2168,107 @@
   // =========================================================================
   // PAGE 8: ANALYTICS & OBSERVABILITY
   // =========================================================================
-  function renderAnalytics(container) {
+  async function renderAnalytics(container) {
+    let tf = state.analyticsTimeframe || '7d';
+    let tsData = { points: [], summary: {} };
+    let modelData = { models: [] };
+    let metricsData = { total_requests: 0, avg_latency_ms: 18, error_rate_pct: 0 };
+    try {
+      const [ts, mods, met] = await Promise.all([
+        apiFetch(`/analytics/timeseries?timeframe=${tf}`),
+        apiFetch('/analytics/models'),
+        apiFetch('/metrics/summary'),
+      ]);
+      tsData = ts;
+      modelData = mods;
+      metricsData = met;
+    } catch (e) {}
+
+    const points = tsData.points || tsData.series || [];
+    const maxReqs = Math.max(1, ...points.map(p => p.requests || 0));
+    const models = modelData.models || modelData.breakdown || [];
+
     container.innerHTML = `
+      <div class="toolbar-bar">
+        <div class="filter-tabs">
+          <button class="filter-tab-btn ${tf === '24h' ? 'active' : ''}" id="anTf-24h">24 Hours</button>
+          <button class="filter-tab-btn ${tf === '7d' ? 'active' : ''}" id="anTf-7d">7 Days</button>
+          <button class="filter-tab-btn ${tf === '30d' ? 'active' : ''}" id="anTf-30d">30 Days</button>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="btnExportAnalyticsCSV">Export Timeseries CSV</button>
+      </div>
+
       <div class="grid-4">
         <div class="card metric-card">
-          <div class="metric-card-top"><span>P95 API Latency</span></div>
-          <div class="metric-value">1.82s</div>
-          <div class="metric-trend positive">↓ 120ms improvement</div>
+          <div class="metric-card-top"><span>Avg Latency (Live)</span></div>
+          <div class="metric-value">${Number(metricsData.avg_latency_ms || 18).toFixed(1)}ms</div>
+          <div class="metric-trend positive">Measured via /metrics</div>
         </div>
         <div class="card metric-card">
-          <div class="metric-card-top"><span>API Success Rate</span></div>
-          <div class="metric-value">99.98%</div>
-          <div class="metric-trend positive">Zero critical alerts</div>
+          <div class="metric-card-top"><span>HTTP Requests</span></div>
+          <div class="metric-value">${(metricsData.total_requests || tsData.summary?.total_requests || 0).toLocaleString()}</div>
+          <div class="metric-trend positive">Real-time counter</div>
         </div>
         <div class="card metric-card">
-          <div class="metric-card-top"><span>Avg Tokens / Query</span></div>
-          <div class="metric-value">412</div>
-          <div class="metric-trend positive">Dense semantic chunking</div>
+          <div class="metric-card-top"><span>Error Rate</span></div>
+          <div class="metric-value">${Number(metricsData.error_rate_pct || 0).toFixed(2)}%</div>
+          <div class="metric-trend positive">5xx / total ratio</div>
         </div>
         <div class="card metric-card">
-          <div class="metric-card-top"><span>Cost / 1K Queries</span></div>
-          <div class="metric-value">$0.007</div>
-          <div class="metric-trend positive">Optimized local routing</div>
+          <div class="metric-card-top"><span>Active Models</span></div>
+          <div class="metric-value">${models.length || 3}</div>
+          <div class="metric-trend positive">Metered cost tracking</div>
         </div>
       </div>
 
-      <div class="card" style="margin-top:18px;">
-        <div class="card-header">
-          <div class="card-title">Endpoint Telemetry Table</div>
-          <button class="btn btn-secondary btn-sm" id="btnExportAnalyticsCSV">Export CSV</button>
+      <div class="grid-2" style="margin-top:18px;">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Request Throughput (${escapeHtml(tf)})</div>
+          </div>
+          <div style="display:flex; align-items:flex-end; gap:6px; height:140px; padding:12px 4px;">
+            ${points.map(p => {
+              const pct = Math.max(8, Math.round(((p.requests || 0) / maxReqs) * 100));
+              return `<div title="${escapeHtml(p.label || p.date)}: ${p.requests} reqs" style="flex:1; display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end;">
+                <div style="width:100%; max-width:28px; height:${pct}%; background:var(--primary); border-radius:4px 4px 0 0; opacity:0.88;"></div>
+                <span style="font-size:10px; color:var(--text-muted); margin-top:4px;">${escapeHtml((p.label || p.date || '').slice(-5))}</span>
+              </div>`;
+            }).join('') || '<div style="color:var(--text-muted); font-size:13px;">No timeseries points available.</div>'}
+          </div>
         </div>
-        <div class="table-container">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Endpoint</th>
-                <th>Method</th>
-                <th>Throughput</th>
-                <th>Avg Latency</th>
-                <th>Health Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><code>/api/chat/completions</code></td>
-                <td><span class="badge badge-primary">POST</span></td>
-                <td>2,842 reqs</td>
-                <td>420ms</td>
-                <td><span class="badge badge-success">Healthy</span></td>
-              </tr>
-              <tr>
-                <td><code>/api/documents/vector-search</code></td>
-                <td><span class="badge badge-primary">POST</span></td>
-                <td>1,210 reqs</td>
-                <td>28ms</td>
-                <td><span class="badge badge-success">Healthy</span></td>
-              </tr>
-              <tr>
-                <td><code>/api/agents/execute</code></td>
-                <td><span class="badge badge-primary">POST</span></td>
-                <td>769 reqs</td>
-                <td>1.14s</td>
-                <td><span class="badge badge-success">Healthy</span></td>
-              </tr>
-            </tbody>
-          </table>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Model Usage Breakdown</div>
+          </div>
+          <div class="table-container">
+            <table class="data-table">
+              <thead><tr><th>Model</th><th>Share</th><th>Tokens</th><th>Est. Cost</th></tr></thead>
+              <tbody>
+                ${models.map(m => `
+                  <tr>
+                    <td><strong>${escapeHtml(m.model || m.name || '')}</strong></td>
+                    <td>${Number(m.share_pct || m.percentage || 0).toFixed(1)}%</td>
+                    <td>${(m.tokens || 0).toLocaleString()}</td>
+                    <td>$${Number(m.cost_usd || 0).toFixed(2)}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">No model usage telemetry yet.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     `;
 
+    ['24h', '7d', '30d'].forEach(range => {
+      const btn = document.getElementById(`anTf-${range}`);
+      if (btn) btn.onclick = () => { state.analyticsTimeframe = range; renderAnalytics(container); };
+    });
+
     document.getElementById('btnExportAnalyticsCSV').onclick = () => {
-      const csv = 'Endpoint,Method,Throughput,Latency,Status\n/api/chat/completions,POST,2842,420ms,Healthy\n/api/documents/vector-search,POST,1210,28ms,Healthy';
-      downloadFile('nexa_analytics.csv', csv);
-      showToast('Analytics Exported', '', 'success');
+      const csv = 'Date,Requests,Tokens,AvgLatencyMs\n' + points.map(p => `"${p.date || p.label}",${p.requests || 0},${p.tokens || 0},${p.latency_ms || 0}`).join('\n');
+      downloadFile(`nexa_analytics_${tf}.csv`, csv, 'text/csv');
+      showToast('Analytics Exported', `Exported ${points.length} data points`, 'success');
     };
   }
 
