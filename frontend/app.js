@@ -1944,7 +1944,10 @@
 
         <div class="chat-main-panel">
           <div class="chat-header-bar">
-            <span class="chat-model-badge">${escapeHtml(currentChat.model)}</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="chat-model-badge">${escapeHtml(currentChat.model)}</span>
+              <button class="btn btn-secondary btn-sm" id="btnModelRegistryModal">Models & Pricing</button>
+            </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button class="btn btn-outline btn-sm" id="btnPinChat">${currentChat.pinned ? 'Unpin' : 'Pin'}</button>
               <button class="btn btn-outline btn-sm" id="btnRenameChat">Rename</button>
@@ -2015,6 +2018,58 @@
         showToast('Delete failed', err.message, 'danger');
       }
     };
+
+    const btnModelReg = document.getElementById('btnModelRegistryModal');
+    if (btnModelReg) {
+      btnModelReg.onclick = async () => {
+        setupGenericModal('AI Model Registry & Cost Estimator', '<div id="modelRegistryModalBody" style="font-size:13px;">Loading models...</div>', '<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>');
+        try {
+          const res = await apiFetch('/models');
+          const models = res.models || [];
+          const box = document.getElementById('modelRegistryModalBody');
+          if (!box) return;
+          box.innerHTML = `
+            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+              ${models.map(m => `
+                <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:6px; display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div style="font-weight:700;">${escapeHtml(m.name)} <span class="badge badge-neutral">${escapeHtml(m.tier || 'Standard')}</span></div>
+                    <div style="font-size:11.5px; color:var(--text-muted);">Context ${(m.context_window || 0).toLocaleString()} tok · $${m.input_cost_per_1k || 0}/1K in</div>
+                  </div>
+                  <button class="btn btn-primary btn-sm btnSelectChatModel" data-model="${escapeHtml(m.name)}">Use Model</button>
+                </div>
+              `).join('')}
+            </div>
+            <div style="padding:10px; background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:6px;">
+              <div style="font-weight:600; margin-bottom:6px;">Quick Cost Estimator (10K input / 2K output tokens)</div>
+              <button class="btn btn-secondary btn-sm" id="btnRunCostEstimate">Estimate for ${escapeHtml(currentChat.model)}</button>
+              <span id="costEstimateResult" style="margin-left:10px; font-size:12.5px; font-weight:600; color:var(--primary);"></span>
+            </div>
+          `;
+          box.querySelectorAll('.btnSelectChatModel').forEach(selBtn => {
+            selBtn.onclick = async () => {
+              const chosen = selBtn.dataset.model;
+              if (currentChat.id && currentChat.id !== 'default') {
+                await apiFetch(`/chats/${currentChat.id}`, { method: 'PATCH', body: JSON.stringify({ model: chosen }) });
+              }
+              closeGenericModal();
+              showToast('Model Switched', chosen, 'success');
+              renderChat(container);
+            };
+          });
+          document.getElementById('btnRunCostEstimate').onclick = async () => {
+            const est = await apiFetch('/models/estimate-cost', {
+              method: 'POST',
+              body: JSON.stringify({ model: currentChat.model, input_tokens: 10000, output_tokens: 2000 })
+            });
+            document.getElementById('costEstimateResult').textContent = `$${Number(est.total_cost_usd || 0).toFixed(5)} USD`;
+          };
+        } catch (err) {
+          const box = document.getElementById('modelRegistryModalBody');
+          if (box) box.textContent = `Error: ${err.message}`;
+        }
+      };
+    }
 
     document.getElementById('btnPinChat').onclick = async () => {
       if (!currentChat.id || currentChat.id === 'default') return;
