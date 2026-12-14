@@ -1334,9 +1334,12 @@
         </div>
 
         <div class="toolbar-actions">
+          <button class="btn btn-secondary btn-sm" id="btnOpenWorkflowStudio">Workflow DAGs</button>
           <button class="btn btn-primary btn-sm" id="btnDeployAgent">Deploy New Agent</button>
         </div>
       </div>
+
+      <div id="workflowDagPanel" class="card" style="display:none; margin-bottom:16px;"></div>
 
       <div class="grid-3">
         ${agents.map(ag => `
@@ -1588,6 +1591,88 @@
         }
       };
     });
+
+    const btnWfStudio = document.getElementById('btnOpenWorkflowStudio');
+    if (btnWfStudio) {
+      btnWfStudio.onclick = async () => {
+        const panel = document.getElementById('workflowDagPanel');
+        if (panel.style.display === 'block') {
+          panel.style.display = 'none';
+          return;
+        }
+        panel.style.display = 'block';
+        panel.innerHTML = '<div style="font-size:13px; color:var(--text-muted);">Loading DAG workflows...</div>';
+        async function refreshWorkflowPanel() {
+          const workflows = await apiFetch('/workflows');
+          panel.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <div>
+                <strong>Multi-Step Workflow DAG Orchestrator (${workflows.length})</strong>
+                <div style="font-size:12px; color:var(--text-muted);">Topological pipeline execution across RAG search, tool runtime, and agent verification</div>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-primary btn-sm" id="btnCreateQuickDag">Create Compliance DAG</button>
+                <button class="btn btn-secondary btn-sm" id="btnCloseDagPanel">Close</button>
+              </div>
+            </div>
+            <div id="workflowDagRunOutput" style="display:none; padding:10px; background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:12px; font-size:12px;"></div>
+            ${workflows.length ? workflows.map(w => `
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:8px;">
+                <div>
+                  <div style="font-weight:600; font-size:13px;">${escapeHtml(w.name)}</div>
+                  <div style="font-size:11.5px; color:var(--text-muted);">${(w.nodes || []).length} DAG nodes · ${w.runs_count || 0} runs</div>
+                </div>
+                <button class="btn btn-primary btn-sm btnExecuteWorkflowDag" data-id="${w.id}">Run DAG</button>
+              </div>
+            `).join('') : '<div style="font-size:12.5px; color:var(--text-muted);">No DAG workflows yet. Click Create Compliance DAG to seed a 2-stage pipeline.</div>'}
+          `;
+          document.getElementById('btnCloseDagPanel').onclick = () => { panel.style.display = 'none'; };
+          document.getElementById('btnCreateQuickDag').onclick = async () => {
+            try {
+              await apiFetch('/workflows', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name: `RAG Audit Pipeline #${Math.floor(Math.random() * 90 + 10)}`,
+                  description: 'Retrieves workspace evidence then validates metrics',
+                  nodes: [
+                    { id: 'retrieve', tool: 'doc_search', depends_on: [] },
+                    { id: 'audit', tool: 'text_stats', depends_on: ['retrieve'] }
+                  ]
+                })
+              });
+              showToast('DAG Created', '', 'success');
+              await refreshWorkflowPanel();
+            } catch (err) {
+              showToast('Create DAG Failed', err.message, 'danger');
+            }
+          };
+          panel.querySelectorAll('.btnExecuteWorkflowDag').forEach(runBtn => {
+            runBtn.onclick = async () => {
+              const out = document.getElementById('workflowDagRunOutput');
+              out.style.display = 'block';
+              out.textContent = 'Executing topological DAG pipeline...';
+              try {
+                const res = await apiFetch(`/workflows/${runBtn.dataset.id}/run`, {
+                  method: 'POST',
+                  body: JSON.stringify({ input: 'Audit enterprise SLA compliance metrics' })
+                });
+                const steps = (res.steps || []).map(s => `[${s.node_id}] -> ${s.tool}: OK`).join(' | ');
+                out.innerHTML = `<strong>Run ${escapeHtml(res.run_id || 'completed')} (${res.latency_ms || 0}ms):</strong> ${escapeHtml(steps)}`;
+                showToast('Workflow DAG Completed', '', 'success');
+                await refreshWorkflowPanel();
+              } catch (err) {
+                out.textContent = `Execution failed: ${err.message}`;
+              }
+            };
+          });
+        }
+        try {
+          await refreshWorkflowPanel();
+        } catch (err) {
+          panel.innerHTML = `<div style="color:var(--danger); font-size:13px;">Failed to load workflows: ${escapeHtml(err.message)}</div>`;
+        }
+      };
+    }
   }
 
   // =========================================================================
