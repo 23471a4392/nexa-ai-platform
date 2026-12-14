@@ -1,138 +1,24 @@
 """
 NexaAI Enterprise Platform - Full-Stack REST API & Real-time Server
-Flask backend with SQLite database, role-based access control, work assignments, and SSE live streams.
+Application factory wiring middleware, static assets, and modular Flask Blueprints.
 """
 import os
 import sys
-import json
-import uuid
-import queue
-import threading
-from datetime import datetime, timezone
-from flask import Flask, abort, jsonify, request, send_from_directory, Response
+
+from flask import Flask, abort, send_from_directory
 from flask_cors import CORS
 
 # Add backend directory to sys.path
 sys.path.insert(0, os.path.dirname(__file__))
 
-from db import get_db, init_db, hash_password, verify_password, needs_rehash
-from diagnostics import get_system_diagnostics
-from migrations import get_migration_status, run_migrations
-from middleware.request_id import register_request_id_middleware
+from blueprints import ALL_BLUEPRINTS
+from core_helpers import SESSIONS  # Re-exported for compatibility with session tests
+from db import init_db
 from middleware.errors import register_error_handlers
-from middleware.rate_limit import register_rate_limit_middleware, rate_limiter
+from middleware.rate_limit import register_rate_limit_middleware
+from middleware.request_id import register_request_id_middleware
 from middleware.security_headers import register_security_headers_middleware
-from utils.validators import (
-    sanitize_text,
-    validate_email,
-    validate_enum,
-    validate_non_empty_str,
-    validate_password_strength,
-)
-from services.token_service import (
-    issue_session_token,
-    validate_session_token,
-    revoke_session_token,
-    revoke_all_user_sessions,
-    list_user_sessions,
-)
-from services.apikey_service import (
-    create_api_key_record,
-    generate_api_key,
-    verify_api_key,
-)
-from services.rbac_service import (
-    enforce_permission,
-    get_rbac_matrix,
-    get_role_permissions,
-)
-from services.chunker import persist_document_chunks
-from services.embedder import embed_document_chunks, embed_text
-from services.retriever import hybrid_search
-from services.doc_inspector import get_document_chunks, get_document_detail, summarize_document
-from services.doc_metadata import normalize_tags, update_document_revision, update_document_tags
-from services.doc_parser import format_size_bytes, parse_document_bytes
-from services.export_service import export_documents
-from services.pii_redactor import detect_and_redact_pii
-from services.guardrail_engine import evaluate_guardrails
-from services.knowledge_graph import build_knowledge_graph
-from services.query_cache import rag_query_cache
-from services.rag_chat import build_rag_grounded_reply
-from services.agent_runner import execute_agent_task, list_agent_runs
-from services.agent_manager import clone_agent, get_agent_by_id, update_agent_config
-from services.tool_runtime import execute_tool, list_available_tools
-from services.workflow_engine import (
-    create_workflow,
-    execute_workflow,
-    get_workflow,
-    list_workflow_runs,
-    list_workflows,
-)
-from services.prompt_engine import render_prompt_template, render_saved_prompt
-from services.prompt_versions import diff_prompt_versions, list_prompt_versions, record_prompt_version
-from services.eval_engine import list_evaluations, run_evaluation_suite
-from services.model_registry import estimate_inference_cost, get_model, list_models
-from services.inference_router import run_completion
-from services.chat_manager import export_chat_transcript, search_chat_messages, update_chat_metadata
-from services.feedback_service import get_feedback_summary, submit_message_feedback
-from services.webhook_service import (
-    delete_webhook,
-    dispatch_webhook_event,
-    list_webhook_deliveries,
-    list_webhooks,
-    register_webhook,
-)
-from services.job_scheduler import (
-    create_scheduled_job,
-    delete_scheduled_job,
-    list_scheduled_jobs,
-    toggle_scheduled_job,
-    trigger_scheduled_job,
-)
-from services.marketplace_service import (
-    install_plugin,
-    list_marketplace_plugins,
-    toggle_plugin,
-    uninstall_plugin,
-)
-from services.quota_service import check_resource_quota, check_token_quota, get_quota_status
-from services.billing_service import calculate_metered_bill, export_invoices_csv, generate_invoice
-from services.analytics_service import get_model_usage_breakdown, get_timeseries_analytics
-from services.audit_service import export_audit_logs, query_audit_logs
-from services.team_service import deactivate_member, get_safe_user, update_member_role, update_own_profile
-from services.task_service import add_task_comment, get_task_detail, list_task_comments, update_task_fields
-from services.notification_service import clear_user_notifications, delete_notification, get_unread_count
-from services.feature_flags_service import evaluate_flag, list_feature_flags, upsert_feature_flag
-from services.settings_service import get_workspace_settings, update_workspace_settings
-from services.experiment_service import (
-    assign_experiment_variant,
-    create_experiment,
-    list_experiments,
-    record_experiment_conversion,
-)
-from services.backup_service import create_workspace_snapshot, verify_snapshot_checksum
-from services.metrics_service import metrics_collector, register_metrics_middleware, render_prometheus_text
-from services.contact_service import list_contact_inquiries, submit_contact_inquiry, update_inquiry_status
-from services.global_search import unified_search
-from core_helpers import (
-    SESSIONS,
-    SSE_LOCK,
-    SSE_SUBSCRIBERS,
-    broadcast_event,
-    create_notification,
-    get_current_user,
-    log_audit,
-)
-from blueprints.auth_bp import auth_bp
-from blueprints.users_teams_bp import users_teams_bp
-from blueprints.documents_rag_bp import documents_rag_bp
-from blueprints.agents_workflows_bp import agents_workflows_bp
-from blueprints.prompts_evals_bp import prompts_evals_bp
-from blueprints.chats_inference_bp import chats_inference_bp
-from blueprints.tasks_notifications_bp import tasks_notifications_bp
-from blueprints.billing_quotas_bp import billing_quotas_bp
-from blueprints.analytics_audit_bp import analytics_audit_bp
-from blueprints.webhooks_jobs_plugins_bp import webhooks_jobs_plugins_bp
+from services.metrics_service import register_metrics_middleware
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -142,23 +28,15 @@ register_rate_limit_middleware(app)
 register_security_headers_middleware(app)
 register_metrics_middleware(app)
 register_error_handlers(app)
-app.register_blueprint(auth_bp)
-app.register_blueprint(users_teams_bp)
-app.register_blueprint(documents_rag_bp)
-app.register_blueprint(agents_workflows_bp)
-app.register_blueprint(prompts_evals_bp)
-app.register_blueprint(chats_inference_bp)
-app.register_blueprint(tasks_notifications_bp)
-app.register_blueprint(billing_quotas_bp)
-app.register_blueprint(analytics_audit_bp)
-app.register_blueprint(webhooks_jobs_plugins_bp)
 
-# =========================================================================
-# STATIC ROUTES
-# =========================================================================
+for bp in ALL_BLUEPRINTS:
+    app.register_blueprint(bp)
+
+
 @app.route('/')
 def serve_index():
     return send_from_directory(FRONTEND_DIR, 'index.html')
+
 
 @app.route('/<path:path>')
 def serve_static(path):
@@ -166,223 +44,11 @@ def serve_static(path):
         abort(404)
     return send_from_directory(FRONTEND_DIR, path)
 
-# =========================================================================
-# SYSTEM HEALTH & EXTENDED DIAGNOSTICS
-# =========================================================================
-@app.get('/api/health')
-def health_check():
-    return jsonify({
-        "status": "ok",
-        "service": "NexaAI Full-Stack Platform",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "database": "SQLite (Connected)"
-    })
-
-@app.get('/api/system/diagnostics')
-def system_diagnostics():
-    conn = get_db()
-    cur = conn.cursor()
-    counts = {}
-    for table in ['users', 'documents', 'agents', 'prompts', 'api_keys', 'tasks', 'chats', 'notifications']:
-        cur.execute(f'SELECT COUNT(*) FROM {table}')
-        counts[table] = cur.fetchone()[0]
-    conn.close()
-
-    return jsonify({
-        "status": "healthy",
-        "uptime_seconds": 3600,
-        "database_records": counts,
-        "memory_sync": "Active",
-        "sse_subscribers": sum(len(q_list) for q_list in SSE_SUBSCRIBERS.values())
-    })
-
-
-@app.get('/api/health/extended')
-@app.get('/api/system/info')
-def extended_health():
-    """Return extended runtime diagnostics and database record counts."""
-    diag = get_system_diagnostics()
-    conn = get_db()
-    cur = conn.cursor()
-    counts = {}
-    for table in ['users', 'documents', 'agents', 'prompts', 'api_keys', 'tasks', 'chats', 'notifications']:
-        cur.execute(f'SELECT COUNT(*) FROM {table}')
-        counts[table] = cur.fetchone()[0]
-    conn.close()
-    diag["store_counts"] = counts
-    return jsonify(diag)
-
-
-@app.post('/api/echo')
-def echo_message():
-    """Echo JSON payload for lightweight API connectivity diagnostics."""
-    data = request.get_json(silent=True) or {}
-    return jsonify({
-        "reply": "NexaAI received your request.",
-        "input": data.get("message", ""),
-        "status": "ok"
-    })
-
-
-@app.get('/api/system/migrations')
-def system_migrations():
-    """Return applied and pending database schema migrations."""
-    run_migrations()
-    return jsonify(get_migration_status())
-
-
-@app.get('/metrics')
-def prometheus_metrics_endpoint():
-    """Expose Prometheus-compatible plain text metrics."""
-    return Response(render_prometheus_text(), mimetype='text/plain; version=0.0.4; charset=utf-8')
-
-
-@app.get('/api/metrics/summary')
-def metrics_summary_endpoint():
-    return jsonify(metrics_collector.snapshot())
-
-
-@app.get('/api/admin/backup')
-def admin_backup_endpoint():
-    user = get_current_user()
-    enforce_permission(user, 'system:admin')
-    snapshot = create_workspace_snapshot()
-    conn = get_db()
-    log_audit(conn, user['id'], user['name'], 'ADMIN_BACKUP', f"Exported workspace snapshot ({snapshot['checksum_sha256'][:12]})")
-    conn.commit()
-    conn.close()
-    return jsonify(snapshot)
-
-
-@app.post('/api/admin/backup/verify')
-def admin_backup_verify_endpoint():
-    user = get_current_user()
-    enforce_permission(user, 'system:admin')
-    payload = request.get_json(silent=True) or {}
-    valid = verify_snapshot_checksum(payload)
-    return jsonify({"valid": valid, "status": "verified" if valid else "tampered_or_invalid"})
-
-
-@app.post('/api/contact')
-def submit_contact_endpoint():
-    """Persist public landing page contact inquiry and alert operators."""
-    payload = request.get_json(silent=True) or {}
-    record = submit_contact_inquiry(
-        name=payload.get('name', ''),
-        email=payload.get('email', ''),
-        message=payload.get('message', ''),
-        company=payload.get('company', ''),
-        topic=payload.get('topic', 'General'),
-    )
-    conn = get_db()
-    for recipient in ('u_admin', 'u_operator'):
-        create_notification(
-            conn,
-            recipient,
-            'system',
-            f"New Contact Inquiry: {record['topic']}",
-            f"{record['name']} ({record['email']}) submitted an inquiry.",
-            'info',
-        )
-    log_audit(conn, 'system', record['name'], 'CONTACT_SUBMITTED', f"Inquiry {record['id']} submitted")
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "inquiry": record}), 201
-
-
-@app.get('/api/contact')
-def list_contact_endpoint():
-    user = get_current_user()
-    enforce_permission(user, 'audit:read')
-    status = request.args.get('status')
-    inquiries = list_contact_inquiries(status=status)
-    return jsonify({"inquiries": inquiries, "total": len(inquiries)})
-
-
-@app.patch('/api/contact/<inquiry_id>')
-def update_contact_endpoint(inquiry_id):
-    user = get_current_user()
-    enforce_permission(user, 'audit:read')
-    payload = request.get_json(silent=True) or {}
-    updated = update_inquiry_status(inquiry_id, payload.get('status', ''))
-    return jsonify({"status": "success", "inquiry": updated})
-
-
-@app.get('/api/settings')
-def get_settings_endpoint():
-    return jsonify(get_workspace_settings())
-
-
-@app.put('/api/settings')
-def update_settings_endpoint():
-    user = get_current_user()
-    enforce_permission(user, 'system:admin')
-    data = request.get_json(silent=True) or {}
-    updated = update_workspace_settings(data.get('settings', data), actor_name=user['name'])
-    conn = get_db()
-    log_audit(conn, user['id'], user['name'], 'SETTINGS_UPDATE', "Updated workspace governance settings")
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", **updated})
-
-
-@app.get('/api/feature-flags')
-def list_feature_flags_endpoint():
-    return jsonify({"flags": list_feature_flags()})
-
-
-@app.post('/api/feature-flags')
-def upsert_feature_flag_endpoint():
-    user = get_current_user()
-    enforce_permission(user, 'system:admin')
-    data = request.get_json(silent=True) or {}
-    try:
-        flag = upsert_feature_flag(
-            flag_key=data.get('flag_key', ''),
-            enabled=bool(data.get('enabled', True)),
-            rollout_pct=int(data.get('rollout_pct', 100)),
-            allowed_roles=data.get('allowed_roles'),
-            description=data.get('description', ''),
-        )
-        return jsonify({"status": "success", "flag": flag}), 201
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 422
-
-
-@app.get('/api/feature-flags/evaluate/<flag_key>')
-def evaluate_feature_flag_endpoint(flag_key):
-    user = get_current_user() or {'id': 'u_admin', 'role': 'admin'}
-    return jsonify(evaluate_flag(flag_key, user_id=user['id'], user_role=user.get('role', 'member')))
-
-
-@app.get('/api/rbac/permissions')
-def rbac_permissions():
-    """Return current user's RBAC permissions and full role matrix."""
-    user = get_current_user()
-    if not user:
-        return jsonify({"error": "Unauthorized"}), 401
-    role = user.get('role', 'member')
-    return jsonify({
-        "user_id": user['id'],
-        "role": role,
-        "permissions": get_role_permissions(role),
-        "matrix": get_rbac_matrix(),
-    })
-
-
-@app.get('/api/rate-limits/status')
-def rate_limit_status():
-    """Return active sliding-window rate limiter telemetry."""
-    return jsonify({
-        "enabled": app.config.get("RATE_LIMIT_ENABLED", True),
-        "default_limit_per_minute": app.config.get("RATE_LIMIT_MAX", 120),
-        "stats": rate_limiter.stats(),
-    })
-
 
 @app.route('/favicon.ico')
 def favicon():
     return ('', 204)
+
 
 if __name__ == '__main__':
     init_db()
