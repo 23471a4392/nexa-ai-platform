@@ -62,9 +62,11 @@
     member: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80'
   };
 
-  // --- API Fetch Utility Wrapper ---
+  // --- API Fetch Utility Wrapper with Transient Retry ---
   async function apiFetch(endpoint, options = {}) {
-    const headers = options.headers || {};
+    const method = (options.method || 'GET').toUpperCase();
+    const maxAttempts = method === 'GET' ? 2 : 1;
+    const headers = { ...(options.headers || {}) };
     if (state.token) {
       headers['Authorization'] = `Bearer ${state.token}`;
     }
@@ -73,20 +75,44 @@
     }
     headers['Content-Type'] = 'application/json';
 
-    try {
-      const res = await fetch(`${API_BASE}${endpoint}`, {
-        ...options,
-        headers
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || `HTTP ${res.status}`);
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch(`${API_BASE}${endpoint}`, {
+          ...options,
+          headers
+        });
+        if ([502, 503, 504].includes(res.status) && attempt < maxAttempts) {
+          await new Promise(r => setTimeout(r, 200));
+          continue;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        return data;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise(r => setTimeout(r, 200));
+          continue;
+        }
       }
-      return data;
-    } catch (err) {
-      console.warn(`API [${endpoint}] error:`, err.message);
-      throw err;
     }
+    console.warn(`API [${endpoint}] error:`, lastErr ? lastErr.message : 'Unknown error');
+    throw lastErr;
+  }
+
+  function renderSkeletonGrid(cards = 3) {
+    return `<div class="grid-3">${Array.from({ length: cards }).map(() => '<div class="card"><div class="skeleton-box" style="height:18px; width:60%; margin-bottom:10px;"></div><div class="skeleton-box" style="height:12px; width:90%; margin-bottom:6px;"></div><div class="skeleton-box" style="height:12px; width:75%;"></div></div>').join('')}</div>`;
+  }
+
+  function debounce(fn, delayMs = 200) {
+    let timer = null;
+    return function (...args) {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => fn.apply(this, args), delayMs);
+    };
   }
 
   // --- Real-Time Server-Sent Events (SSE) Listener ---
@@ -3438,7 +3464,9 @@
     closeGenericModal,
     showToast,
     switchRoleQuickly,
-    performLogout
+    performLogout,
+    renderSkeletonGrid,
+    debounce
   };
 
   if (document.readyState === 'loading') {
