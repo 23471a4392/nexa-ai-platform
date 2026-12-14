@@ -18,6 +18,7 @@ from middleware.errors import register_error_handlers
 from middleware.rate_limit import register_rate_limit_middleware
 from middleware.request_id import register_request_id_middleware
 from middleware.security_headers import register_security_headers_middleware
+from middleware.compression import register_compression_middleware
 from services.metrics_service import register_metrics_middleware
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
@@ -26,6 +27,7 @@ CORS(app)
 register_request_id_middleware(app)
 register_rate_limit_middleware(app)
 register_security_headers_middleware(app)
+register_compression_middleware(app)
 register_metrics_middleware(app)
 register_error_handlers(app)
 
