@@ -124,6 +124,7 @@ from core_helpers import (
     log_audit,
 )
 from blueprints.auth_bp import auth_bp
+from blueprints.users_teams_bp import users_teams_bp
 
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'frontend'))
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path='')
@@ -134,6 +135,7 @@ register_security_headers_middleware(app)
 register_metrics_middleware(app)
 register_error_handlers(app)
 app.register_blueprint(auth_bp)
+app.register_blueprint(users_teams_bp)
 
 # =========================================================================
 # STATIC ROUTES
@@ -149,130 +151,8 @@ def serve_static(path):
     return send_from_directory(FRONTEND_DIR, path)
 
 # =========================================================================
-# USERS & TEAM ENDPOINTS
-# =========================================================================
-@app.get('/api/users')
-def list_users():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT id, email, name, role, role_title, initials, avatar_photo, COALESCE(is_active, 1) as is_active, created_at FROM users')
-    users = [dict(r) for r in cur.fetchall()]
-    conn.close()
-    return jsonify(users)
-
-
-@app.get('/api/users/<user_id>')
-def get_user_endpoint(user_id):
-    u = get_safe_user(user_id)
-    if not u:
-        return jsonify({"error": "User not found"}), 404
-    return jsonify(u)
-
-
-@app.patch('/api/users/<user_id>/role')
-def update_user_role_endpoint(user_id):
-    actor = get_current_user()
-    enforce_permission(actor, 'users:invite')
-    data = request.get_json(silent=True) or {}
-    updated = update_member_role(user_id, data.get('role', ''))
-    if not updated:
-        return jsonify({"error": "User not found"}), 404
-    conn = get_db()
-    log_audit(conn, actor['id'], actor['name'], 'USER_ROLE_UPDATE', f"Updated {updated['email']} role to {updated['role']}")
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "user": updated})
-
-
-@app.post('/api/users/<user_id>/deactivate')
-def deactivate_user_endpoint(user_id):
-    actor = get_current_user()
-    enforce_permission(actor, 'users:invite')
-    updated = deactivate_member(user_id, actor['id'])
-    if not updated:
-        return jsonify({"error": "User not found"}), 404
-    conn = get_db()
-    log_audit(conn, actor['id'], actor['name'], 'USER_DEACTIVATE', f"Deactivated user {updated['email']}")
-    conn.commit()
-    conn.close()
-    return jsonify({"status": "success", "user": updated})
-
-
-@app.put('/api/users/me/profile')
-def update_own_profile_endpoint():
-    user = get_current_user()
-    if not user:
-        return jsonify({"error": "Unauthorized"}), 401
-    data = request.get_json(silent=True) or {}
-    updated = update_own_profile(
-        user['id'],
-        name=data.get('name'),
-        role_title=data.get('role_title'),
-        avatar_photo=data.get('avatar_photo'),
-    )
-    return jsonify({"status": "success", "user": updated})
-
-@app.post('/api/users/invite')
-def invite_user():
-    user = get_current_user()
-    if not user or user['role'] != 'admin':
-        return jsonify({"error": "Only administrators can invite users"}), 403
-
-    data = request.get_json(silent=True) or {}
-    name = data.get('name', '').strip()
-    email = data.get('email', '').strip().lower()
-    role = data.get('role', 'member').strip()
-
-    if not name or not email:
-        return jsonify({"error": "Name and email are required"}), 400
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT id FROM users WHERE email = ?', (email,))
-    if cur.fetchone():
-        conn.close()
-        return jsonify({"error": "User with this email already exists"}), 409
-
-    user_id = f"u_{uuid.uuid4().hex[:8]}"
-    initials = "".join([part[0].upper() for part in name.split() if part])[:2] or "U"
-    now = datetime.now(timezone.utc).isoformat()
-    role_titles = {
-        'admin': 'Platform Administrator',
-        'engineer': 'AI Systems Engineer',
-        'knowledge_manager': 'Knowledge & RAG Specialist',
-        'operator': 'Operations & Support Lead',
-        'member': 'Enterprise Solutions Analyst'
-    }
-    role_title = role_titles.get(role, 'Enterprise Member')
-    default_pwd = 'password123'
-    photo = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
-
-    cur.execute('''
-        INSERT INTO users (id, email, password_hash, name, role, role_title, initials, avatar_photo, workspace_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (user_id, email, hash_password(default_pwd), name, role, role_title, initials, photo, 'ws_enterprise_1', now))
-
-    log_audit(conn, user['id'], user['name'], 'USER_INVITE', f"Invited {name} ({email}) as {role}")
-    create_notification(conn, 'all', user['id'], 'New Colleague Joined', f"{name} was added to the workspace team.", 'info')
-    conn.commit()
-    conn.close()
-
-    return jsonify({"status": "success", "id": user_id, "name": name, "email": email, "role": role}), 201
-
-# =========================================================================
 # WORKSPACE & DASHBOARD TELEMETRY
 # =========================================================================
-@app.get('/api/workspace')
-def get_workspace():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute('SELECT * FROM workspaces WHERE id = ?', ('ws_enterprise_1',))
-    ws = cur.fetchone()
-    conn.close()
-    if ws:
-        return jsonify(dict(ws))
-    return jsonify({"id": "ws_enterprise_1", "name": "Nexa Enterprise Workspace", "tier": "Pro"})
-
 @app.get('/api/dashboard')
 def get_dashboard():
     user = get_current_user() or {'id': 'u_admin', 'role': 'admin', 'name': 'Nagaphani Sree'}
