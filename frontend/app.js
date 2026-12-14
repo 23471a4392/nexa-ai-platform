@@ -734,7 +734,10 @@
                   </select>
                 </td>
                 <td style="text-align:right;">
-                  <button class="btn btn-danger btn-sm btnDeleteTask" data-id="${t.id}">✕</button>
+                  <div style="display:inline-flex; gap:6px;">
+                    <button class="btn btn-secondary btn-sm btnTaskDetail" data-id="${t.id}">Comments</button>
+                    <button class="btn btn-danger btn-sm btnDeleteTask" data-id="${t.id}">✕</button>
+                  </div>
                 </td>
               </tr>
             `).join('') : `
@@ -776,6 +779,68 @@
         } catch (err) {
           showToast('Failed to update status', err.message, 'danger');
         }
+      };
+    });
+
+    document.querySelectorAll('.btnTaskDetail').forEach(btn => {
+      btn.onclick = async () => {
+        const task = state.tasks.find(t => t.id === btn.dataset.id);
+        if (!task) return;
+        const body = `
+          <div style="margin-bottom:12px; padding:10px; background:var(--bg-body); border:1px solid var(--border-subtle); border-radius:6px;">
+            <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:8px;">${escapeHtml(task.description || 'No description provided.')}</div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <label style="font-size:12px; font-weight:600;">Priority:</label>
+              <select class="form-select" id="modalTaskPrioritySel" style="width:140px; padding:3px 6px; font-size:12px;">
+                ${['Low', 'Medium', 'High', 'Critical'].map(p => `<option value="${p}" ${task.priority === p ? 'selected' : ''}>${p}</option>`).join('')}
+              </select>
+              <button class="btn btn-secondary btn-sm" id="btnSaveTaskMeta">Update</button>
+            </div>
+          </div>
+          <div style="font-weight:600; font-size:12.5px; margin-bottom:6px;">Discussion Comments</div>
+          <div id="taskCommentsListBox" style="max-height:170px; overflow-y:auto; margin-bottom:10px; font-size:12.5px;">Loading comments...</div>
+          <div style="display:flex; gap:6px;">
+            <input type="text" class="form-input" id="inputNewTaskComment" placeholder="Write a status comment...">
+            <button class="btn btn-primary btn-sm" id="btnPostTaskComment">Post</button>
+          </div>
+        `;
+        setupGenericModal(`Task: ${task.title}`, body, '<button class="btn btn-secondary btn-sm" onclick="NexaApp.closeGenericModal()">Close</button>');
+        async function reloadComments() {
+          const box = document.getElementById('taskCommentsListBox');
+          if (!box) return;
+          try {
+            const res = await apiFetch(`/tasks/${task.id}/comments`);
+            const comments = res.comments || [];
+            box.innerHTML = comments.length ? comments.map(c => `
+              <div style="padding:8px; border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:6px;">
+                <div style="font-weight:600; font-size:11.5px; margin-bottom:2px;">${escapeHtml(c.author_name || 'User')} · <span style="color:var(--text-muted); font-weight:400;">${escapeHtml((c.created_at || '').slice(0, 19))}</span></div>
+                <div>${escapeHtml(c.body || '')}</div>
+              </div>
+            `).join('') : '<div style="color:var(--text-muted);">No comments yet.</div>';
+          } catch (err) {
+            box.textContent = `Error: ${err.message}`;
+          }
+        }
+        await reloadComments();
+        document.getElementById('btnSaveTaskMeta').onclick = async () => {
+          const priority = document.getElementById('modalTaskPrioritySel').value;
+          await apiFetch(`/tasks/${task.id}`, { method: 'PATCH', body: JSON.stringify({ priority }) });
+          task.priority = priority;
+          showToast('Task Updated', `Priority set to ${priority}`, 'success');
+          renderTasks(container);
+        };
+        document.getElementById('btnPostTaskComment').onclick = async () => {
+          const input = document.getElementById('inputNewTaskComment');
+          const text = input.value.trim();
+          if (!text) return;
+          try {
+            await apiFetch(`/tasks/${task.id}/comments`, { method: 'POST', body: JSON.stringify({ body: text }) });
+            input.value = '';
+            await reloadComments();
+          } catch (err) {
+            showToast('Comment failed', err.message, 'danger');
+          }
+        };
       };
     });
 
