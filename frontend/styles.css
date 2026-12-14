@@ -1628,3 +1628,15 @@ table.data-table tbody tr:hover {
   clip: rect(0, 0, 0, 0);
   border: 0;
 }
+
+/* Loading Skeletons */
+@keyframes nexaShimmer {
+  0% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+  100% { opacity: 0.45; }
+}
+.skeleton-box {
+  background: var(--bg-surface);
+  border-radius: 6px;
+  animation: nexaShimmer 1.4s ease-in-out infinite;
+}

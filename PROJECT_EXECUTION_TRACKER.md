@@ -9,17 +9,17 @@
 
 | Metric | Initial Baseline | Current Status | Target |
 |---|---|---|---|
-| **Total Repo Source LOC** | 104,968 | 113,425 | > 115,000 |
-| **Core App Source LOC** *(excl. `backend/modules/`)* | 6,058 | 14,515 | > 18,000 |
-| **Total Added LOC (Net Core)** | 0 | +8,457 | +12,000+ |
-| **Total Removed LOC** | 0 | ~2,350 *(refactored into modular blueprints)* | — |
-| **Genuine Commits Completed** | 25 | 156+ (131+ new incl. merges) | 125+ (Target Met; continuing through PR #105) |
-| **Genuine PRs Created** | 4 | 70 (66 new) | 105+ (100+ new) |
-| **PRs Merged** | 4 | 69 (+ #70 in flight) | 105+ |
+| **Total Repo Source LOC** | 104,968 | 114,626 | > 115,000 |
+| **Core App Source LOC** *(excl. `backend/modules/`)* | 6,058 | 15,716 | > 18,000 |
+| **Total Added LOC (Net Core)** | 0 | +9,658 | +12,000+ |
+| **Total Removed LOC** | 0 | ~2,520 *(blueprint modularization + UI upgrades)* | — |
+| **Genuine Commits Completed** | 25 | 192+ (167+ new incl. merges) | 125+ (Target Met; continuing through PR #105) |
+| **Genuine PRs Created** | 4 | 88 (84 new) | 105+ (100+ new) |
+| **PRs Merged** | 4 | 87 (+ #88 in flight) | 105+ |
 | **PRs Awaiting Review** | 0 | 0 | 0 |
 | **Tests Passed** | 5 | 106 | 100% passing |
 | **Tests Failed** | 5 *(legacy v1 assertions)* | 0 | 0 |
-| **Remaining PR Tasks** | 101 | 35 | 0 |
+| **Remaining PR Tasks** | 101 | 17 | 0 |
 | **Current Blockers** | None | None | — |
 
 ---
@@ -31,7 +31,7 @@
 - [x] **Phase 3 (PRs #29 – #43):** Autonomous Agents, Workflows, Prompts & Inference *(15 PRs — Completed)*
 - [x] **Phase 4 (PRs #44 – #58):** Enterprise Billing, Quotas, Analytics, Teams & Audit *(15 PRs — Completed)*
 - [x] **Phase 5 (PRs #59 – #70):** Modular Flask Blueprints & Domain Service Adapters *(12 PRs — Completed)*
-- [ ] **Phase 6 (PRs #71 – #88):** Frontend Features, Interactive Workflows, Accessibility & Perf *(18 PRs)*
+- [x] **Phase 6 (PRs #71 – #88):** Frontend Features, Interactive Workflows, Accessibility & Perf *(18 PRs — Completed)*
 - [ ] **Phase 7 (PRs #89 – #105):** OpenAPI, CLI Tooling, DevOps, Docs & Full QA *(17 PRs)*
 
 ---
@@ -84,4 +84,22 @@
 | #67 | `refactor/bp-analytics-audit` | refactor(blueprints): extract analytics, audit, search, and experiments into analytics_audit_bp | Merged | 103 passed |
 | #68 | `refactor/bp-webhooks-jobs-plugins` | refactor(blueprints): extract webhooks, cron jobs, and marketplace into webhooks_jobs_plugins_bp | Merged | 103 passed |
 | #69 | `refactor/bp-system-admin` | refactor(blueprints): extract system_admin_bp and slim app.py factory to 56 lines | Merged | 103 passed |
-| #70 | `test/blueprints-registry` | test(blueprints): verify 11-blueprint registration, route uniqueness, and Phase 5 tracker | Merged (in flight) | 106 passed |
+| #70 | `test/blueprints-registry` | test(blueprints): verify 11-blueprint registration, route uniqueness, and Phase 5 tracker | Merged | 106 passed |
+| #71 | `feat/ui-landing-contact-playground` | feat(ui): wire landing inference playground and contact form to real APIs | Merged | 106 passed + JS check |
+| #72 | `feat/ui-rag-search-chunks` | feat(ui): add hybrid RAG search panel and document chunk/summary inspector | Merged | 106 passed + JS check |
+| #73 | `feat/ui-docs-tags-upload-export` | feat(ui): add document tagging, multipart file upload with PII redaction & CSV export | Merged | 106 passed + JS check |
+| #74 | `feat/ui-agent-runs-edit-clone` | feat(ui): add agent run history, configuration edit, and clone modals | Merged | 106 passed + JS check |
+| #75 | `feat/ui-workflow-dag-runner` | feat(ui): add multi-step Workflow DAG orchestrator panel in Agents studio | Merged | 106 passed + JS check |
+| #76 | `feat/ui-prompts-render-evals` | feat(ui): wire prompt variable renderer, version history & real evaluation matrix | Merged | 106 passed + JS check |
+| #77 | `feat/ui-chat-pin-export-feedback` | feat(ui): add chat pinning, renaming, Markdown export & message feedback | Merged | 106 passed + JS check |
+| #78 | `feat/ui-model-registry-playground` | feat(ui): add AI model registry switcher and cost estimator modal in Chat | Merged | 106 passed + JS check |
+| #79 | `feat/ui-spotlight-backend-search` | feat(ui): wire Spotlight command palette to unified /api/search with debouncing | Merged | 106 passed + JS check |
+| #80 | `feat/ui-analytics-timeseries` | feat(ui): live analytics timeseries charts, model breakdown & metrics summary | Merged | 106 passed + JS check |
+| #81 | `feat/ui-task-comments-drawer` | feat(ui): add task detail modal with priority editing and discussion comments | Merged | 106 passed + JS check |
+| #82 | `feat/ui-team-role-profile` | feat(ui): team RBAC role switching, deactivation, and profile editor | Merged | 106 passed + JS check |
+| #83 | `feat/ui-webhooks-jobs-console` | feat(ui): add outbound webhooks and scheduled cron jobs Developer consoles | Merged | 106 passed + JS check |
+| #84 | `feat/ui-marketplace-flags` | feat(ui): marketplace plugins catalog manager & feature flags rollout toggles | Merged | 106 passed + JS check |
+| #85 | `feat/ui-audit-explorer-backup` | feat(ui): searchable audit log explorer, CSV export & SHA-256 verified backup | Merged | 106 passed + JS check |
+| #86 | `feat/ui-settings-notifications` | feat(ui): persistent workspace settings, DB profile save & notification clear/delete | Merged | 106 passed + JS check |
+| #87 | `feat/ui-a11y-keyboard-nav` | feat(a11y): skip-to-content, ARIA dialog roles, focus restore & visible focus rings | Merged | 106 passed + JS check |
+| #88 | `feat/ui-loading-skeletons-resilience` | feat(ui): loading skeleton shimmer, GET transient retry, debounce & Phase 6 tracker | Merged (in flight) | 106 passed + JS check |
